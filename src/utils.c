@@ -139,8 +139,10 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                 return -1;
             }
         } else if (Editor.character == KEY_LEFT) {
+            /* Handling KEY_LEFT (<-) */
+
             // TODO: Fix Editor.character inserting (currently it overrides the character in the index++)
-            // TODO UPDATE: Currently work going on this code block..
+            // TODO UPDATE: Overriding problem is gone,but the cursor is getting in the
             if (Editor.cursor_col > 5) {
                 Editor.cursor_col--;
                 wmove(editor,Editor.cursor_row,Editor.cursor_col);
@@ -162,14 +164,42 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                         refresh();
                         wrefresh(editor);
                     } else{}
-                    break; // Now breaking from the loop (KEY_LEFT would be handled again)
+                    continue; // Continuing the iteration...
                 } else if (left_char == KEY_BACKSPACE || left_char == '\b' || left_char == 127) {
-                    if (handle_backspace(editor,line_idx) == 0) {
-                        // All went correct
+                    // handle_backspace() could not be used here,we have to reconstruct the backspace feature here
+                    if (Editor.cursor_col > 5)  {
+                        int i = 0;
+                        char edited_line[Editor.line_buff_size+1];
+                        int j = 0;
+                        while (Editor.line_buff[i]) {
+
+                            // Delete the character on the 'Editor.edited_line/line_idx - 1' (one index back on cursor)
+                            if (i == line_idx -1) {
+                                i++;
+                                continue;
+                            } else {
+                                edited_line[j] = Editor.line_buff[i];
+                                j++;
+                                i++;
+                            }
+                        }
+                        edited_line[i] = '\0';
+                        strcpy(Editor.line_buff,edited_line);
+                        mvwhline(editor,Editor.cursor_row,5,' ',1);
+                        mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
+                        line_idx++;
+                        Editor.cursor_col++;
+                        memset(Editor.line_buff,0,0);
+                        wmove(editor,Editor.cursor_row,Editor.cursor_col);
+                        refresh();
+                        wrefresh(editor);
+                        wrefresh(lines);
+                        continue;
                     } else {
                         return -1; // Some error occured
                     }
                 }
+
                 char edited_line[Editor.line_buff_size+1];
                 int i = 0;
                 // Making 'edited_line' and then duplicating it in the 'Editor.line_buff'
@@ -182,7 +212,7 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                 // Appending characters of 'Editor.line_buff' after the index 'i'
                 int j = i;
                 i++;
-                while(Editor.line_buff[j] || Editor.line_buff[j] != '\0') {
+                while(Editor.line_buff[j] != '\0') {
                     edited_line[i] = Editor.line_buff[j];
                     i++;
                     j++;
@@ -192,7 +222,7 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                 mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
                 line_idx++;
                 Editor.cursor_col++;
-                wmove(editor,Editor.cursor_row,Editor.cursor_col);
+                wmove(editor,Editor.cursor_row,line_idx);
                 memset(Editor.line_buff,0,0);
                 strcpy(Editor.line_buff,edited_line);
                 refresh();

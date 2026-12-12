@@ -57,6 +57,7 @@ int main(int argc, char const *argv[])
             break;
         } else if (ch - '2' == 0) {
             /* NEW FILE */
+            // Clearing the screen firstly so we could make a editor layout from scratch....
             clear();
             Editor.cursor_col = 5;
             Editor.cursor_row = 1;
@@ -75,7 +76,7 @@ int main(int argc, char const *argv[])
              * Using derwin() to make a new window for the line numbers
              */
             int lines_window_lines = EDITOR_ROWS;
-            WINDOW *lines = derwin(editor, EDITOR_ROWS-2, 4, 0, 2);
+            WINDOW *lines = derwin(editor, EDITOR_ROWS, 4, 0, 2);
             mvwprintw(lines,1,1,"1");
 
             init_pair(3,COLOR_WHITE,COLOR_BLACK);
