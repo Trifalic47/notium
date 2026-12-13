@@ -162,6 +162,7 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                         wmove(editor,Editor.cursor_row,Editor.cursor_col);
                         line_idx--;
                         refresh();
+                        wrefresh(lines);
                         wrefresh(editor);
                     } else{}
                     continue; // Continuing the iteration...
@@ -169,35 +170,38 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                     // handle_backspace() could not be used here,we have to reconstruct the backspace feature here
                     if (Editor.cursor_col > 5)  {
                         int i = 0;
-                        char edited_line[Editor.line_buff_size+1];
                         int j = 0;
-                        while (Editor.line_buff[i]) {
 
-                            // Delete the character on the 'Editor.edited_line/line_idx - 1' (one index back on cursor)
-                            if (i == line_idx -1) {
-                                i++;
-                                continue;
-                            } else {
-                                edited_line[j] = Editor.line_buff[i];
-                                j++;
-                                i++;
-                            }
+                        char edited_line[Editor.line_buff_size-1];
+                        memset(edited_line,0,Editor.line_buff_size-1);
+
+                         while (i != line_idx-1) {
+                             /* [line_idx-1] would be the character that should be deleted */
+                             edited_line[i] = Editor.line_buff[i];
+                             i++;
                         }
-                        edited_line[i] = '\0';
+                        j = i;
+                        i++;
+
+                        while(Editor.line_buff[i]) {
+                            edited_line[j] = Editor.line_buff[i];
+                            j++;
+                            i++;
+                        }
+                        edited_line[j] = '\0';
+
                         strcpy(Editor.line_buff,edited_line);
                         mvwhline(editor,Editor.cursor_row,5,' ',1);
                         mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
-                        line_idx++;
-                        Editor.cursor_col++;
+                        line_idx--;
+                        Editor.cursor_col--;
                         memset(Editor.line_buff,0,Editor.line_buff_size);
-                        wmove(editor,Editor.cursor_row,5 + Editor.cursor_col);
+                        wmove(editor,Editor.cursor_row,Editor.cursor_col);
                         refresh();
                         wrefresh(lines);
                         wrefresh(editor);
                         continue;
-                    } else {
-                        return -1; // Some error occured
-                    }
+                    } else continue;
                 }
                 else {
                     char edited_line[Editor.line_buff_size+1];
@@ -224,20 +228,7 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                     Editor.cursor_col++;
                     memset(Editor.line_buff,0,Editor.line_buff_size);
                     strcpy(Editor.line_buff,edited_line);
-                    /*
-                    wmove(editor,Editor.cursor_row,Editor.cursor_col); // BUG: cursor getting back to Editor.cursor_col -> 5 instead of the desired location
-                    */
-                    int result = wmove(editor, Editor.cursor_row, Editor.cursor_col);
-
-                    int y, x;
-                    getyx(editor, y, x);
-
-                    mvwprintw(footer, 1, 1,
-                            "col=%d idx=%d actual=(%d,%d) result=%d",
-                            Editor.cursor_col, line_idx, y, x, result);
-
-                    wrefresh(footer);
-                    wrefresh(editor);
+                    wmove(editor, Editor.cursor_row, Editor.cursor_col);
                     refresh();
                     wrefresh(lines);
                     wrefresh(editor);
