@@ -134,7 +134,7 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
             continue;
         } else if (Editor.character == KEY_BACKSPACE || Editor.character == '\b' || Editor.character == 127) {
             if (handle_backspace(editor,line_idx) == 0) {
-               // All went correct
+                // All went correct
             } else {
                 return -1;
             }
@@ -155,7 +155,7 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
             while (Editor.line_buff[line_idx] != '\0') {
                 int left_char = getch();
                 if (left_char == '\033') break; // Bug possibilities currently
-                // Handling KEY_LEFT again inside the line_buff editing while loop,to provide flexibility over using left arrow key
+                                                // Handling KEY_LEFT again inside the line_buff editing while loop,to provide flexibility over using left arrow key
                 else if (left_char == KEY_LEFT) {
                     if (Editor.cursor_col > 5) {
                         Editor.cursor_col--;
@@ -189,46 +189,62 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                         mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
                         line_idx++;
                         Editor.cursor_col++;
-                        memset(Editor.line_buff,0,0);
-                        wmove(editor,Editor.cursor_row,Editor.cursor_col);
+                        memset(Editor.line_buff,0,Editor.line_buff_size);
+                        wmove(editor,Editor.cursor_row,5 + Editor.cursor_col);
                         refresh();
-                        wrefresh(editor);
                         wrefresh(lines);
+                        wrefresh(editor);
                         continue;
                     } else {
                         return -1; // Some error occured
                     }
                 }
+                else {
+                    char edited_line[Editor.line_buff_size+1];
+                    int i = 0;
+                    // Making 'edited_line' and then duplicating it in the 'Editor.line_buff'
+                    // Re-rendering could be done here to refresh the editor window[probably using mvwhprintw again]
+                    while (i != line_idx) {
+                        edited_line[i] = Editor.line_buff[i];
+                        i++;
+                    }
+                    edited_line[i] = left_char;
+                    // Appending characters of 'Editor.line_buff' after the index 'i'
+                    int j = i;
+                    i++;
+                    while(Editor.line_buff[j] != '\0') {
+                        edited_line[i] = Editor.line_buff[j];
+                        i++;
+                        j++;
+                    }
+                    edited_line[i] = '\0';
+                    mvwhline(editor,Editor.cursor_row,5,' ',1);
+                    mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
+                    line_idx++;
+                    Editor.cursor_col++;
+                    memset(Editor.line_buff,0,Editor.line_buff_size);
+                    strcpy(Editor.line_buff,edited_line);
+                    /*
+                    wmove(editor,Editor.cursor_row,Editor.cursor_col); // BUG: cursor getting back to Editor.cursor_col -> 5 instead of the desired location
+                    */
+                    int result = wmove(editor, Editor.cursor_row, Editor.cursor_col);
 
-                char edited_line[Editor.line_buff_size+1];
-                int i = 0;
-                // Making 'edited_line' and then duplicating it in the 'Editor.line_buff'
-                // Re-rendering could be done here to refresh the editor window[probably using mvwhprintw again]
-                while (i != line_idx) {
-                    edited_line[i] = Editor.line_buff[i];
-                    i++;
+                    int y, x;
+                    getyx(editor, y, x);
+
+                    mvwprintw(footer, 1, 1,
+                            "col=%d idx=%d actual=(%d,%d) result=%d",
+                            Editor.cursor_col, line_idx, y, x, result);
+
+                    wrefresh(footer);
+                    wrefresh(editor);
+                    refresh();
+                    wrefresh(lines);
+                    wrefresh(editor);
                 }
-                edited_line[i] = left_char;
-                // Appending characters of 'Editor.line_buff' after the index 'i'
-                int j = i;
-                i++;
-                while(Editor.line_buff[j] != '\0') {
-                    edited_line[i] = Editor.line_buff[j];
-                    i++;
-                    j++;
-                }
-                edited_line[i] = '\0';
-                mvwhline(editor,Editor.cursor_row,5,' ',1);
-                mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
-                line_idx++;
-                Editor.cursor_col++;
-                wmove(editor,Editor.cursor_row,line_idx);
-                memset(Editor.line_buff,0,0);
-                strcpy(Editor.line_buff,edited_line);
-                refresh();
-                wrefresh(editor);
-                wrefresh(lines);
             }
+            refresh();
+            wrefresh(editor);
             continue;
         }
         else {
@@ -237,7 +253,6 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
             if (Editor.cursor_col < max_x - 1) {
                 mvwprintw(editor, Editor.cursor_row, Editor.cursor_col, "%c", Editor.character);
                 Editor.cursor_col++;
-
             }
         }
         // Updating Editor.line_buff buffer in the 'struct Editor Editor' struct

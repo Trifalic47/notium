@@ -74,7 +74,7 @@ int main(int argc, char const *argv[])
 
             /*Making lines with the line numbers
              * Using derwin() to make a new window for the line numbers
-             */
+            */
             int lines_window_lines = EDITOR_ROWS;
             WINDOW *lines = derwin(editor, EDITOR_ROWS, 4, 0, 2);
             mvwprintw(lines,1,1,"1");
