@@ -1,4 +1,5 @@
 #include "../include/utils.h"
+#include <string.h>
 
 
 void ncurses_init(void) {
@@ -141,8 +142,6 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
         } else if (Editor.character == KEY_LEFT) {
             /* Handling KEY_LEFT (<-) */
 
-            // TODO: Fix Editor.character inserting (currently it overrides the character in the index++)
-            // TODO UPDATE: Overriding problem is gone,but the cursor is getting in the
             if (Editor.cursor_col > 5) {
                 Editor.cursor_col--;
                 wmove(editor,Editor.cursor_row,Editor.cursor_col);
@@ -159,8 +158,8 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                 else if (left_char == KEY_LEFT) {
                     if (Editor.cursor_col > 5) {
                         Editor.cursor_col--;
-                        wmove(editor,Editor.cursor_row,Editor.cursor_col);
                         line_idx--;
+                        wmove(editor,Editor.cursor_row,Editor.cursor_col);
                         refresh();
                         wrefresh(lines);
                         wrefresh(editor);
@@ -169,34 +168,30 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
                 } else if (left_char == KEY_BACKSPACE || left_char == '\b' || left_char == 127) {
                     // handle_backspace() could not be used here,we have to reconstruct the backspace feature here
                     if (Editor.cursor_col > 5)  {
+                        int bytes_copied = 0;
                         int i = 0;
                         int j = 0;
 
-                        char edited_line[Editor.line_buff_size-1];
-                        memset(edited_line,0,Editor.line_buff_size-1);
+                        char edited_line[strlen(Editor.line_buff)];
+                        memset(edited_line,0,sizeof(edited_line));
 
-                         while (i != line_idx-1) {
-                             /* [line_idx-1] would be the character that should be deleted */
-                             edited_line[i] = Editor.line_buff[i];
-                             i++;
-                        }
-                        j = i;
-                        i++;
+                        memmove(edited_line,Editor.line_buff,line_idx-1);
+                        bytes_copied += line_idx-1;
 
-                        while(Editor.line_buff[i]) {
-                            edited_line[j] = Editor.line_buff[i];
-                            j++;
-                            i++;
-                        }
-                        edited_line[j] = '\0';
+                        j = line_idx-1;
+                        i  = j+1;
+
+                        memmove(edited_line+j,Editor.line_buff+i,strlen(Editor.line_buff)-bytes_copied);
+                        edited_line[strlen(Editor.line_buff)-1] = '\0';
+
 
                         strcpy(Editor.line_buff,edited_line);
                         mvwhline(editor,Editor.cursor_row,5,' ',1);
                         mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
                         line_idx--;
                         Editor.cursor_col--;
-                        memset(Editor.line_buff,0,Editor.line_buff_size);
                         wmove(editor,Editor.cursor_row,Editor.cursor_col);
+                        /* Refreshing order should remain same */
                         refresh();
                         wrefresh(lines);
                         wrefresh(editor);
