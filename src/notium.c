@@ -1,7 +1,7 @@
 #include "../include/utils.h"
-#include <curses.h>
+#include <stdlib.h>
 
-struct Editor Editor;
+struct Editor editor;
 
 int main(int argc, char const *argv[])
 {
@@ -59,13 +59,13 @@ int main(int argc, char const *argv[])
             /* NEW FILE */
             // Clearing the screen firstly so we could make a editor layout from scratch....
             clear();
-            Editor.cursor_col = 5;
-            Editor.cursor_row = 1;
+            editor.cursor_col = 5;
+            editor.cursor_row = 1;
             int input;
 
-            WINDOW *editor = newwin(EDITOR_ROWS,EDITOR_COLS,1,1);
-            scrollok(editor,TRUE);
-            box(editor,0,0);
+            WINDOW *Editor = newwin(EDITOR_ROWS,EDITOR_COLS,1,1);
+            scrollok(Editor,TRUE);
+            box(Editor,0,0);
 
             int footer_lines = (LINES-EDITOR_ROWS)-1;
             int footer_cols = COLS-4;
@@ -76,41 +76,41 @@ int main(int argc, char const *argv[])
              * Using derwin() to make a new window for the line numbers
             */
             int lines_window_lines = EDITOR_ROWS;
-            WINDOW *lines = derwin(editor, EDITOR_ROWS, 4, 0, 2);
+            WINDOW *lines = derwin(Editor, EDITOR_ROWS, 4, 0, 2);
             mvwprintw(lines,1,1,"1");
 
             init_pair(3,COLOR_WHITE,COLOR_BLACK);
-            wattron(editor,COLOR_PAIR(3));
-            mvwhline(editor,Editor.cursor_row,6,' ',EDITOR_COLS-7);
+            wattron(Editor,COLOR_PAIR(3));
+            mvwhline(Editor,editor.cursor_row,6,' ',EDITOR_COLS-7);
             refresh();
             wrefresh(lines);
-            wrefresh(editor);
+            wrefresh(Editor);
             wrefresh(footer);
 
             while ((input=getch())) {
-                if (input== 'i') { // Turn on the insert Editor.mode
-                    Editor.mode = 1;
+                if (input== 'i') { // Turn on the insert editor.mode
+                    editor.mode = 1;
                     break;
-                } else if (input == 'n') { // Turn on the normal Editor.mode
-                    Editor.mode = 0;
+                } else if (input == 'n') { // Turn on the normal editor.mode
+                    editor.mode = 0;
                     break;
-                } else if (input == 'v') { // Turn on the visual Editor.mode
-                    Editor.mode = 2;
+                } else if (input == 'v') { // Turn on the visual editor.mode
+                    editor.mode = 2;
                     break;
                 } else if (input == 'q') {
                     endwin();
                     exit(EXIT_SUCCESS);
                 } else {
                     //Havent touched this one block yet
-                    Editor.mode = 1; // default mode
+                    editor.mode = 1; // default mode
                     break;
                 }
             }
 
-            if (Editor.mode == 1) {
-                if (handle_insert_mode(footer,lines,editor) == -1) break;
+            if (editor.mode == 1) {
+                if (handle_insert_mode(footer,lines,Editor) == -1) break;
 
-            } else if (Editor.mode == 0) {
+            } else if (editor.mode == 0) {
                 if (handle_normal_mode(footer) == -1) break;
             } else {
                 // Pass
@@ -118,7 +118,7 @@ int main(int argc, char const *argv[])
 
             refresh();
             wrefresh(lines);
-            wrefresh(editor);
+            wrefresh(Editor);
         }
     }
 

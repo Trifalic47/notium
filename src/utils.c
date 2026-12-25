@@ -1,5 +1,12 @@
 #include "../include/utils.h"
+
+#include <curses.h>
 #include <string.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
 
 
 void ncurses_init(void) {
@@ -13,7 +20,7 @@ void ncurses_init(void) {
 int handle_normal_mode(WINDOW *footer_window) {
     char input[256];
     memset(input,0,256);
-    mvwhline(footer_window,1,1,' ',Editor.cursor_col-4);
+    mvwhline(footer_window,1,1,' ',editor.cursor_col-4);
     int index = 0;
     int c;
     int first_char = getch();
@@ -71,212 +78,209 @@ int handle_normal_mode(WINDOW *footer_window) {
     }
 }
 
-int handle_carriage_return(WINDOW *lines,WINDOW *editor) {
+int handle_carriage_return(WINDOW *lines,WINDOW *Editor) {
     // newline (when carriage return is pressed)
-    Editor.cursor_row++;
-    Editor.cursor_col = 5;
-    mvwprintw(lines, Editor.cursor_row, 1, "%d",Editor.cursor_row);
-    mvwhline(editor,Editor.cursor_row,6,' ',EDITOR_COLS-7);
+    editor.cursor_row++;
+    editor.cursor_col = 5;
+    mvwprintw(lines, editor.cursor_row, 1, "%d",editor.cursor_row);
+    mvwhline(Editor,editor.cursor_row,6,' ',EDITOR_COLS-7);
     if (handle_line_buff() == -1) return -1;
     refresh();
     wrefresh(lines);
-    wrefresh(editor);
+    wrefresh(Editor);
     return 0;
 }
 
 int handle_line_buff(void) {
-    // printf("%s\n",Editor.line_buff);
-    // printf("Address: %p\n", (void *)Editor.line_buff);
-    // printf("First byte: %d\n", (unsigned char)Editor.line_buff[0]);
-    // free(Editor.line_buff);
-    // memset(Editor.line_buff,0,0);
+    // printf("%s\n",editor.line_buff);
+    // printf("Address: %p\n", (void *)editor.line_buff);
+    // printf("First byte: %d\n", (unsigned char)editor.line_buff[0]);
+    // free(editor.line_buff);
+    // memset(editor.line_buff,0,0);
     //
-    // Editor.line_buff = (char*)malloc(255);
-    // Editor.line_buff_size = 255;
+    // editor.line_buff = (char*)malloc(255);
+    // editor.line_buff_size = 255;
     // //Allocating 255bytes for a line... Later we could realloc() this if the size is exceeded
-    free(Editor.line_buff);
-    Editor.line_buff = NULL;
+    free(editor.line_buff);
+    editor.line_buff = NULL;
 
-    Editor.line_buff = malloc(255);
+    editor.line_buff = malloc(255);
 
-    if (Editor.line_buff == NULL) {
+    if (editor.line_buff == NULL) {
         perror("malloc");
         return -1;
     }
 
-    memset(Editor.line_buff, 0, 255);
-    Editor.line_buff_size = 255;
+    memset(editor.line_buff, 0, 255);
+    editor.line_buff_size = 255;
     return 0;
 }
 
 // Code for the insert mode
 // Calls the 'handle_normal_mode' function inside it.
 // Returns -1 when the program is intended to be quitted like when :q,:wq etc.. is pressed
-int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor) {
-    int line_idx=0; //Using this variable for indexing in Editor.line_buff
+int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
+    int line_idx=0; //Using this variable for indexing in editor.line_buff
     if (handle_line_buff() == -1) return -1;
-    while ((Editor.character = getch())) {
-        // wmove(editor,Editor.cursor_row,Editor.cursor_col);
+    while ((editor.character = getch())) {
+        // wmove(editor,editor.cursor_row,Editor.cursor_col);
         // wrefresh(editor);
-        if (Editor.character == '\033') { // Normal Mode end
-            Editor.mode = handle_normal_mode(footer);
-            if (Editor.mode == -1) {
+        if (editor.character == '\033') { // Normal Mode end
+            editor.mode = handle_normal_mode(footer);
+            if (editor.mode == -1) {
                 return -1;
             }
-            wrefresh(editor);
+            wrefresh(Editor);
             continue;
         }
-        else if (Editor.character == '\n') {
+        else if (editor.character == '\n') {
             FILE *log = fopen("debug.log", "w");
-            fprintf(log, "%s\n", Editor.line_buff);
+            fprintf(log, "%s\n", editor.line_buff);
             fclose(log);
-            if (handle_carriage_return(lines,editor) == -1) return -1;
-            line_idx = 0; // resets the line_idx,the indexing of Editor.line_buff would start from 0 again.
+            if (handle_carriage_return(lines,Editor) == -1) return -1;
+            line_idx = 0; // resets the line_idx,the indexing of editor.line_buff would start from 0 again.
             continue;
-        } else if (Editor.character == KEY_BACKSPACE || Editor.character == '\b' || Editor.character == 127) {
-            if (handle_backspace(editor,line_idx) == 0) {
+        } else if (editor.character == KEY_BACKSPACE || editor.character == '\b' || editor.character == 127) {
+            if (handle_backspace(Editor,line_idx) == 0) {
                 // All went correct
             } else {
                 return -1;
             }
-        } else if (Editor.character == KEY_LEFT) {
+        } else if (editor.character == KEY_LEFT) {
             /* Handling KEY_LEFT (<-) */
 
-            if (Editor.cursor_col > 5) {
-                Editor.cursor_col--;
-                wmove(editor,Editor.cursor_row,Editor.cursor_col);
+            if (editor.cursor_col > 5) {
+                editor.cursor_col--;
+                wmove(Editor,editor.cursor_row,editor.cursor_col);
                 line_idx--;
                 refresh();
-                wrefresh(editor);
+                wrefresh(Editor);
             } else{}
             // It will run until we reach the end of the line
             // We could only get '\0' only if we go to end of the line using KEY_RIGHT
-            while (Editor.line_buff[line_idx] != '\0') {
+            while (editor.line_buff[line_idx] != '\0') {
                 int left_char = getch();
                 if (left_char == '\033') break; // Bug possibilities currently
                                                 // Handling KEY_LEFT again inside the line_buff editing while loop,to provide flexibility over using left arrow key
                 else if (left_char == KEY_LEFT) {
-                    if (Editor.cursor_col > 5) {
-                        Editor.cursor_col--;
+                    if (editor.cursor_col > 5) {
+                        editor.cursor_col--;
                         line_idx--;
-                        wmove(editor,Editor.cursor_row,Editor.cursor_col);
+                        wmove(Editor,editor.cursor_row,editor.cursor_col);
                         refresh();
                         wrefresh(lines);
-                        wrefresh(editor);
+                        wrefresh(Editor);
                     } else{}
                     continue; // Continuing the iteration...
                 } else if (left_char == KEY_BACKSPACE || left_char == '\b' || left_char == 127) {
                     // handle_backspace() could not be used here,we have to reconstruct the backspace feature here
-                    if (Editor.cursor_col > 5)  {
+                    if (editor.cursor_col > 5)  {
                         int bytes_copied = 0;
                         int i = 0;
                         int j = 0;
 
-                        char edited_line[strlen(Editor.line_buff)];
-                        memset(edited_line,0,sizeof(edited_line));
+                        char edited_line[strlen(editor.line_buff)];
+                        memset(edited_line,0,strlen(editor.line_buff));
 
-                        memmove(edited_line,Editor.line_buff,line_idx-1);
+                        memmove(edited_line,editor.line_buff,line_idx-1);
                         bytes_copied += line_idx-1;
 
                         j = line_idx-1;
                         i  = j+1;
 
-                        memmove(edited_line+j,Editor.line_buff+i,strlen(Editor.line_buff)-bytes_copied);
-                        edited_line[strlen(Editor.line_buff)-1] = '\0';
-
-
-                        strcpy(Editor.line_buff,edited_line);
-                        mvwhline(editor,Editor.cursor_row,5,' ',1);
-                        mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
+                        memmove(edited_line+j,editor.line_buff+i,strlen(editor.line_buff)-bytes_copied);
+                        edited_line[strlen(editor.line_buff)-1] = '\0';
+                        strcpy(editor.line_buff,edited_line);
+                        mvwhline(Editor,editor.cursor_row,5,' ',1);
+                        mvwprintw(Editor, editor.cursor_row,5,"%s",edited_line);
                         line_idx--;
-                        Editor.cursor_col--;
-                        wmove(editor,Editor.cursor_row,Editor.cursor_col);
+                        editor.cursor_col--;
+                        wmove(Editor,editor.cursor_row,editor.cursor_col);
                         /* Refreshing order should remain same */
                         refresh();
                         wrefresh(lines);
-                        wrefresh(editor);
+                        wrefresh(Editor);
                         continue;
                     } else continue;
                 }
                 else {
-                    char edited_line[Editor.line_buff_size+1];
+                    char edited_line[editor.line_buff_size+1];
                     int i = 0;
-                    // Making 'edited_line' and then duplicating it in the 'Editor.line_buff'
+                    // Making 'edited_line' and then duplicating it in the 'editor.line_buff'
                     // Re-rendering could be done here to refresh the editor window[probably using mvwhprintw again]
                     while (i != line_idx) {
-                        edited_line[i] = Editor.line_buff[i];
+                        edited_line[i] = editor.line_buff[i];
                         i++;
                     }
                     edited_line[i] = left_char;
-                    // Appending characters of 'Editor.line_buff' after the index 'i'
+                    // Appending characters of 'editor.line_buff' after the index 'i'
                     int j = i;
                     i++;
-                    while(Editor.line_buff[j] != '\0') {
-                        edited_line[i] = Editor.line_buff[j];
+                    while(editor.line_buff[j] != '\0') {
+                        edited_line[i] = editor.line_buff[j];
                         i++;
                         j++;
                     }
                     edited_line[i] = '\0';
-                    mvwhline(editor,Editor.cursor_row,5,' ',1);
-                    mvwprintw(editor, Editor.cursor_row,5,"%s",edited_line);
+                    mvwhline(Editor,editor.cursor_row,5,' ',1);
+                    mvwprintw(Editor, editor.cursor_row,5,"%s",edited_line);
                     line_idx++;
-                    Editor.cursor_col++;
-                    memset(Editor.line_buff,0,Editor.line_buff_size);
-                    strcpy(Editor.line_buff,edited_line);
-                    wmove(editor, Editor.cursor_row, Editor.cursor_col);
+                    editor.cursor_col++;
+                    memset(editor.line_buff,0,editor.line_buff_size);
+                    strcpy(editor.line_buff,edited_line);
+                    wmove(Editor, editor.cursor_row, editor.cursor_col);
+                    /* Order should remain like this */
                     refresh();
                     wrefresh(lines);
-                    wrefresh(editor);
+                    wrefresh(Editor);
                 }
             }
-            refresh();
-            wrefresh(editor);
             continue;
         }
         else {
-            // Normal Editor.character: check right boundary before printing
-            int max_x = getmaxx(editor);
-            if (Editor.cursor_col < max_x - 1) {
-                mvwprintw(editor, Editor.cursor_row, Editor.cursor_col, "%c", Editor.character);
-                Editor.cursor_col++;
+            // Normal editor.character: check right boundary before printing
+            int max_x = getmaxx(Editor);
+            if (editor.cursor_col < max_x - 1) {
+                mvwprintw(Editor, editor.cursor_row, editor.cursor_col, "%c", editor.character);
+                editor.cursor_col++;
             }
         }
-        // Updating Editor.line_buff buffer in the 'struct Editor Editor' struct
-        if (line_idx < Editor.line_buff_size-1) {
-            Editor.line_buff[line_idx] = Editor.character;
+        // Updating editor.line_buff buffer in the 'struct Editor Editor' struct
+        if (line_idx < editor.line_buff_size-1) {
+            editor.line_buff[line_idx] = editor.character;
             line_idx++;
-            Editor.line_buff[line_idx] = '\0';
+            editor.line_buff[line_idx] = '\0';
         } else {
             // Allocating 64bytes more if the line_idx exceeded 255
-            if ((Editor.line_buff = (char*)realloc(Editor.line_buff,Editor.line_buff_size+64)) == NULL) {
+            if ((editor.line_buff = (char*)realloc(editor.line_buff,editor.line_buff_size+64)) == NULL) {
                 // IF REALLOC FAILED
                 perror("realloc");
                 return -1;
             }
-            Editor.line_buff_size += 64;
-            Editor.line_buff[line_idx] = Editor.character;
+            editor.line_buff_size += 64;
+            editor.line_buff[line_idx] = editor.character;
             line_idx++;
-            Editor.line_buff[line_idx] = '\0';
+            editor.line_buff[line_idx] = '\0';
         }
 
         // refreshing the windows
         refresh();
         wrefresh(lines);
-        wrefresh(editor);
+        wrefresh(Editor);
     }
     return 0;
 }
 
-int handle_backspace(WINDOW *editor,int line_idx) {
-    // Backspace: move back and delete Editor.character
-    if (Editor.cursor_col > 5) {
-        Editor.cursor_col--;
+int handle_backspace(WINDOW *Editor,int line_idx) {
+    // Backspace: move back and delete editor.character
+    if (editor.cursor_col > 5) {
+        editor.cursor_col--;
         // replace the character to be deleted with " "(blank space)
-        mvwprintw(editor,Editor.cursor_row,Editor.cursor_col," ");
+        mvwprintw(Editor,editor.cursor_row,editor.cursor_col," ");
         // Text cursor would be moved one cell back and text editing would be continued from there
-        wmove(editor,Editor.cursor_row,Editor.cursor_col);
+        wmove(Editor,editor.cursor_row,editor.cursor_col);
         line_idx--;
-        Editor.line_buff[line_idx] = '\0';
+        editor.line_buff[line_idx] = '\0';
     }
     return 0;
 }
