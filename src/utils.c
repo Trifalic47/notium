@@ -1,14 +1,5 @@
 #include "../include/utils.h"
 
-#include <curses.h>
-#include <string.h>
-#include <stdio.h>
-#include <unistd.h>
-#include <stdlib.h>
-#include <string.h>
-#include <fcntl.h>
-
-
 void ncurses_init(void) {
     initscr();
     cbreak();
@@ -116,8 +107,6 @@ int handle_line_buff(void) {
     return 0;
 }
 
-// Code for the insert mode
-// Calls the 'handle_normal_mode' function inside it.
 // Returns -1 when the program is intended to be quitted like when :q,:wq etc.. is pressed
 int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
     int line_idx=0; //Using this variable for indexing in editor.line_buff

@@ -1,6 +1,6 @@
 #include "../include/utils.h"
-#include <stdlib.h>
 
+// structure containing the editor window information
 struct Editor editor;
 
 int main(int argc, char const *argv[])
