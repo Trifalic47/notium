@@ -29,35 +29,19 @@ typedef enum { ACT_NONE, ACT_QUIT, ACT_SAVE } Action;
  */
 typedef enum { VISUAL, NORMAL, INSERT } Mode;
 
-/**
- * One line of document text.
- *
- * buff is heap storage of length bytes. character is the last input
- * byte recorded for the line. The handlers do not read this struct yet;
- * the live line is Editor.line_buff.
- */
+/** One line. length is the allocated size of buff, including the NUL. */
 struct Line {
     char *buff;
-    char character;
+    int character; /* last getch() value; KEY_* does not fit in a char */
     int length;
 };
 
-/**
- * Cursor, mode, and the line currently being edited.
- *
- * cursor_row and cursor_col are cells in the editor window, not indexes
- * into line_buff. line_buff is the current line, NUL-terminated after a
- * successful handle_line_buff. line_buff_size is the allocated size,
- * including the NUL. character is the key most recently read by insert mode.
- */
+/** Cursor, mode, and the line currently being edited. */
 struct Editor {
     int cursor_row;
     int cursor_col;
     Mode mode;
-    char *line_buff;
     struct Line line;
-    int line_buff_size;
-    int character;
 };
 
 /** The session defined in notium.c. Zeroed, so mode starts as VISUAL. */
@@ -86,7 +70,7 @@ Action handle_normal_mode(WINDOW *footer_window);
  * Free the current line and allocate a zeroed 255-byte replacement.
  *
  * Previous line text is discarded. On malloc failure the old block has
- * already been freed and editor.line_buff is NULL.
+ * already been freed and editor.line.buff is NULL.
  *
  * @return ACT_NONE, or ACT_QUIT if malloc fails.
  */
@@ -111,7 +95,7 @@ Action handle_carriage_return(WINDOW *lines, WINDOW *editor);
 Action handle_insert_mode(WINDOW *footer, WINDOW *lines, WINDOW *editor);
 
 /**
- * Blank the cell left of the cursor and end line_buff at that byte.
+ * Blank the cell left of the cursor and end line.buff at that byte.
  *
  * line_idx is passed by value, so the caller's index stays put. No cell
  * changes when cursor_col is already at the left margin (column 5).
