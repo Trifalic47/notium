@@ -46,12 +46,13 @@ Action handle_normal_mode(WINDOW *footer_window) {
             wrefresh(footer_window);
         }
     } else if (first_char == 'i') {
-        editor.mode = 1;
+        editor.mode = INSERT;
         return ACT_NONE;
     } else {
+        /* The message says normal mode; insert mode is what keeps running. */
         mvwprintw(footer_window,1,index+1,"Invalid Key. Switching back to normal mode :)");
         wrefresh(footer_window);
-        editor.mode = 1;
+        editor.mode = INSERT;
         return ACT_NONE;
     }
 
@@ -63,18 +64,17 @@ Action handle_normal_mode(WINDOW *footer_window) {
         endwin();
         return ACT_QUIT;
     } else if (strcmp(input,"w") == 0) {
-        // Have to implement file saving functionality
-        editor.mode = 0;
+        /* The file is not written yet. */
+        editor.mode = NORMAL;
         return ACT_SAVE;
     }
     else {
-        editor.mode = 0;
+        editor.mode = NORMAL;
         return ACT_NONE;
     }
 }
 
 Action handle_carriage_return(WINDOW *lines,WINDOW *Editor) {
-    // newline (when carriage return is pressed)
     editor.cursor_row++;
     editor.cursor_col = 5;
     mvwprintw(lines, editor.cursor_row, 1, "%d",editor.cursor_row);
@@ -111,9 +111,8 @@ Action handle_line_buff(void) {
     return ACT_NONE;
 }
 
-// Returns ACT_QUIT when the program is intended to be quitted like when :q,:wq etc.. is pressed
 Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
-    int line_idx=0; //Using this variable for indexing in editor.line_buff
+    int line_idx=0;
     if (handle_line_buff() == ACT_QUIT) return ACT_QUIT;
     while ((editor.character = getch())) {
         // wmove(editor,editor.cursor_row,Editor.cursor_col);

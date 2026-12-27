@@ -1,6 +1,5 @@
 #include "../include/utils.h"
 
-// structure containing the editor window information
 struct Editor editor;
 
 int main(int argc, char const *argv[])
@@ -88,32 +87,30 @@ int main(int argc, char const *argv[])
             wrefresh(footer);
 
             while ((input=getch())) {
-                if (input== 'i') { // Turn on the insert editor.mode
-                    editor.mode = 1;
+                if (input== 'i') {
+                    editor.mode = INSERT;
                     break;
-                } else if (input == 'n') { // Turn on the normal editor.mode
-                    editor.mode = 0;
+                } else if (input == 'n') {
+                    editor.mode = NORMAL;
                     break;
-                } else if (input == 'v') { // Turn on the visual editor.mode
-                    editor.mode = 2;
+                } else if (input == 'v') {
+                    editor.mode = VISUAL;
                     break;
                 } else if (input == 'q') {
                     endwin();
                     exit(EXIT_SUCCESS);
                 } else {
-                    //Havent touched this one block yet
-                    editor.mode = 1; // default mode
+                    editor.mode = INSERT;
                     break;
                 }
             }
 
-            if (editor.mode == 1) {
+            if (editor.mode == INSERT) {
                 if (handle_insert_mode(footer,lines,Editor) == ACT_QUIT) break;
-
-            } else if (editor.mode == 0) {
+            } else if (editor.mode == NORMAL) {
                 if (handle_normal_mode(footer) == ACT_QUIT) break;
-            } else {
-                // Pass
+            } else if (editor.mode == VISUAL) {
+                /* Visual selection is not handled yet. */
             }
 
             refresh();
