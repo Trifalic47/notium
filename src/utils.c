@@ -143,8 +143,7 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             // We could only get '\0' only if we go to end of the line using KEY_RIGHT
             while (editor.line.buff[line_idx] != '\0') {
                 int left_char = getch();
-                if (left_char == '\033') break; // Bug possibilities currently
-                                                // Handling KEY_LEFT again inside the line editing while loop,to provide flexibility over using left arrow key
+                if (left_char == '\033') break;
                 else if (left_char == KEY_LEFT) {
                     if (editor.cursor_col > 5) {
                         editor.cursor_col--;
@@ -156,35 +155,23 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
                     } else{}
                     continue; // Continuing the iteration...
                 } else if (left_char == KEY_BACKSPACE || left_char == '\b' || left_char == 127) {
-                    // handle_backspace() could not be used here,we have to reconstruct the backspace feature here
-                    if (editor.cursor_col > 5)  {
-                        int bytes_copied = 0;
-                        int i = 0;
-                        int j = 0;
+                    size_t len = strlen(editor.line.buff);
 
-                        char edited_line[strlen(editor.line.buff)];
-                        memset(edited_line,0,strlen(editor.line.buff));
+                    if (editor.cursor_col > 5 && line_idx > 0 && (size_t)line_idx <= len) {
+                        /* shift the tail, including '\0', one place left */
+                        memmove(editor.line.buff + line_idx - 1,
+                                editor.line.buff + line_idx,
+                                len - line_idx + 1);
 
-                        memmove(edited_line,editor.line.buff,line_idx-1);
-                        bytes_copied += line_idx-1;
-
-                        j = line_idx-1;
-                        i  = j+1;
-
-                        memmove(edited_line+j,editor.line.buff+i,strlen(editor.line.buff)-bytes_copied);
-                        edited_line[strlen(editor.line.buff)-1] = '\0';
-                        strcpy(editor.line.buff,edited_line);
-                        mvwhline(Editor,editor.cursor_row,5,' ',1);
-                        mvwprintw(Editor, editor.cursor_row,5,"%s",edited_line);
                         line_idx--;
                         editor.cursor_col--;
-                        wmove(Editor,editor.cursor_row,editor.cursor_col);
-                        /* Refreshing order should remain same */
-                        refresh();
-                        wrefresh(lines);
+
+                        mvwhline(Editor, editor.cursor_row, 5, ' ', len);   /* old length */
+                        mvwaddstr(Editor, editor.cursor_row, 5, editor.line.buff);
+                        wmove(Editor, editor.cursor_row, editor.cursor_col);
                         wrefresh(Editor);
-                        continue;
-                    } else continue;
+                    }
+                    continue;                   // handle_backspace() could not be used here,we have to reconstruct the backspace feature here
                 }
                 else {
                     char edited_line[editor.line.length+1];
