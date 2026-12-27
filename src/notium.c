@@ -108,10 +108,10 @@ int main(int argc, char const *argv[])
             }
 
             if (editor.mode == 1) {
-                if (handle_insert_mode(footer,lines,Editor) == -1) break;
+                if (handle_insert_mode(footer,lines,Editor) == ACT_QUIT) break;
 
             } else if (editor.mode == 0) {
-                if (handle_normal_mode(footer) == -1) break;
+                if (handle_normal_mode(footer) == ACT_QUIT) break;
             } else {
                 // Pass
             }

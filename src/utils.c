@@ -8,7 +8,7 @@ void ncurses_init(void) {
     keypad(stdscr,TRUE);
 }
 
-int handle_normal_mode(WINDOW *footer_window) {
+Action handle_normal_mode(WINDOW *footer_window) {
     char input[256];
     memset(input,0,256);
     mvwhline(footer_window,1,1,' ',editor.cursor_col-4);
@@ -46,43 +46,47 @@ int handle_normal_mode(WINDOW *footer_window) {
             wrefresh(footer_window);
         }
     } else if (first_char == 'i') {
-        return 1;
+        editor.mode = 1;
+        return ACT_NONE;
     } else {
         mvwprintw(footer_window,1,index+1,"Invalid Key. Switching back to normal mode :)");
         wrefresh(footer_window);
-        return 1;
+        editor.mode = 1;
+        return ACT_NONE;
     }
 
     if (strcmp(input,"wq") == 0) {
         /* TODO: Add saving functionality */
         endwin();
-        return -1;
+        return ACT_QUIT;
     } else if (strcmp(input,"q") == 0) {
         endwin();
-        return -1;
+        return ACT_QUIT;
     } else if (strcmp(input,"w") == 0) {
         // Have to implement file saving functionality
-        return 0;
+        editor.mode = 0;
+        return ACT_SAVE;
     }
     else {
-        return 0;
+        editor.mode = 0;
+        return ACT_NONE;
     }
 }
 
-int handle_carriage_return(WINDOW *lines,WINDOW *Editor) {
+Action handle_carriage_return(WINDOW *lines,WINDOW *Editor) {
     // newline (when carriage return is pressed)
     editor.cursor_row++;
     editor.cursor_col = 5;
     mvwprintw(lines, editor.cursor_row, 1, "%d",editor.cursor_row);
     mvwhline(Editor,editor.cursor_row,6,' ',EDITOR_COLS-7);
-    if (handle_line_buff() == -1) return -1;
+    if (handle_line_buff() == ACT_QUIT) return ACT_QUIT;
     refresh();
     wrefresh(lines);
     wrefresh(Editor);
-    return 0;
+    return ACT_NONE;
 }
 
-int handle_line_buff(void) {
+Action handle_line_buff(void) {
     // printf("%s\n",editor.line_buff);
     // printf("Address: %p\n", (void *)editor.line_buff);
     // printf("First byte: %d\n", (unsigned char)editor.line_buff[0]);
@@ -99,25 +103,25 @@ int handle_line_buff(void) {
 
     if (editor.line_buff == NULL) {
         perror("malloc");
-        return -1;
+        return ACT_QUIT;
     }
 
     memset(editor.line_buff, 0, 255);
     editor.line_buff_size = 255;
-    return 0;
+    return ACT_NONE;
 }
 
-// Returns -1 when the program is intended to be quitted like when :q,:wq etc.. is pressed
-int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
+// Returns ACT_QUIT when the program is intended to be quitted like when :q,:wq etc.. is pressed
+Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
     int line_idx=0; //Using this variable for indexing in editor.line_buff
-    if (handle_line_buff() == -1) return -1;
+    if (handle_line_buff() == ACT_QUIT) return ACT_QUIT;
     while ((editor.character = getch())) {
         // wmove(editor,editor.cursor_row,Editor.cursor_col);
         // wrefresh(editor);
         if (editor.character == '\033') { // Normal Mode end
-            editor.mode = handle_normal_mode(footer);
-            if (editor.mode == -1) {
-                return -1;
+            Action action = handle_normal_mode(footer);
+            if (action == ACT_QUIT) {
+                return ACT_QUIT;
             }
             wrefresh(Editor);
             continue;
@@ -126,14 +130,14 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             FILE *log = fopen("debug.log", "w");
             fprintf(log, "%s\n", editor.line_buff);
             fclose(log);
-            if (handle_carriage_return(lines,Editor) == -1) return -1;
+            if (handle_carriage_return(lines,Editor) == ACT_QUIT) return ACT_QUIT;
             line_idx = 0; // resets the line_idx,the indexing of editor.line_buff would start from 0 again.
             continue;
         } else if (editor.character == KEY_BACKSPACE || editor.character == '\b' || editor.character == 127) {
-            if (handle_backspace(Editor,line_idx) == 0) {
+            if (handle_backspace(Editor,line_idx) == ACT_NONE) {
                 // All went correct
             } else {
-                return -1;
+                return ACT_QUIT;
             }
         } else if (editor.character == KEY_LEFT) {
             /* Handling KEY_LEFT (<-) */
@@ -244,7 +248,7 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             if ((editor.line_buff = (char*)realloc(editor.line_buff,editor.line_buff_size+64)) == NULL) {
                 // IF REALLOC FAILED
                 perror("realloc");
-                return -1;
+                return ACT_QUIT;
             }
             editor.line_buff_size += 64;
             editor.line_buff[line_idx] = editor.character;
@@ -257,10 +261,10 @@ int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
         wrefresh(lines);
         wrefresh(Editor);
     }
-    return 0;
+    return ACT_NONE;
 }
 
-int handle_backspace(WINDOW *Editor,int line_idx) {
+Action handle_backspace(WINDOW *Editor,int line_idx) {
     // Backspace: move back and delete editor.character
     if (editor.cursor_col > 5) {
         editor.cursor_col--;
@@ -271,5 +275,5 @@ int handle_backspace(WINDOW *Editor,int line_idx) {
         line_idx--;
         editor.line_buff[line_idx] = '\0';
     }
-    return 0;
+    return ACT_NONE;
 }

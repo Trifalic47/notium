@@ -33,11 +33,10 @@ struct Editor {
 extern struct Editor editor; // this is degfined in notium.c
 
 void ncurses_init(void);
-int handle_normal_mode(WINDOW *footer_window);
-int handle_line_buff(void);
-int handle_carriage_return(WINDOW *lines,WINDOW *editor);
-int handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor);
-int handle_backspace(WINDOW *editor,int line_idx);
-void test();
+Action handle_normal_mode(WINDOW *footer_window);
+Action handle_line_buff(void);
+Action handle_carriage_return(WINDOW *lines,WINDOW *editor);
+Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *editor);
+Action handle_backspace(WINDOW *editor,int line_idx);
 
 #endif
