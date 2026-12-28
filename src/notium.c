@@ -1,4 +1,7 @@
-#include "../include/utils.h"
+#include "notium.h"
+#include "win_draw.h"
+#include "input.h"
+#include "modes.h"
 
 struct Editor editor;
 
