@@ -1,6 +1,7 @@
 #include "modes.h"
 #include "input.h"
 #include "buff.h"
+#include "notium.h"
 
 Action handle_normal_mode(WINDOW *footer_window) {
     char input[256];
@@ -180,7 +181,13 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
                 return ACT_QUIT;
             }
         }
-        if (buff_update(line_idx) == ACT_QUIT) return ACT_QUIT;
+
+        struct BuffUpdateResult BuffReturn = buff_update(line_idx);
+        if (BuffReturn.action == ACT_QUIT) {
+            return ACT_QUIT;
+        }else {
+            line_idx = BuffReturn.idx;
+        }
 
         // refreshing the windows
         refresh();
