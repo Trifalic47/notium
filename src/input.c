@@ -38,7 +38,7 @@ struct BuffUpdateResult handle_backspace(WINDOW *Editor,int line_idx) {
     BuffReturn.idx = 0;
     BuffReturn.idx = line_idx;
     size_t len = strlen(editor.line.buff);
-    if (editor.cursor_col > 5 && BuffReturn.idx > 0 && (size_t)BuffReturn.idx <= len) {
+    if (editor.cursor_col > 5 && BuffReturn.idx > 0 && (size_t)BuffReturn.idx == len) {
         editor.cursor_col--;
         // replace the character to be deleted with " "(blank space)
         mvwprintw(Editor,editor.cursor_row,editor.cursor_col," ");
@@ -47,7 +47,9 @@ struct BuffUpdateResult handle_backspace(WINDOW *Editor,int line_idx) {
         BuffReturn.idx--;
         editor.line.buff[BuffReturn.idx] = '\0';
     }
-    BuffReturn.action = ACT_NONE;
+    refresh();
+    wrefresh(Editor);
+    BuffReturn.action = ACT_NONE_CONTINUE;
     return BuffReturn;
 }
 

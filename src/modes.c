@@ -92,9 +92,10 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             continue;
         } else if (editor.line.character == KEY_BACKSPACE || editor.line.character == '\b' || editor.line.character == 127) {
             struct BuffUpdateResult BackspaceReturn = handle_backspace(Editor,line_idx);
-            if (BackspaceReturn.action == ACT_NONE) {
+            if (BackspaceReturn.action == ACT_NONE_CONTINUE) {
                 // All went correct
                 line_idx = BackspaceReturn.idx;
+                continue;
             } else {
                 return ACT_QUIT;
             }
