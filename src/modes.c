@@ -91,8 +91,10 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             line_idx = 0; // resets the line_idx,the indexing of editor.line.buff would start from 0 again.
             continue;
         } else if (editor.line.character == KEY_BACKSPACE || editor.line.character == '\b' || editor.line.character == 127) {
-            if (handle_backspace(Editor,line_idx) == ACT_NONE) {
+            struct BuffUpdateResult BackspaceReturn = handle_backspace(Editor,line_idx);
+            if (BackspaceReturn.action == ACT_NONE) {
                 // All went correct
+                line_idx = BackspaceReturn.idx;
             } else {
                 return ACT_QUIT;
             }

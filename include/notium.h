@@ -52,6 +52,12 @@ struct Editor {
     struct Line line;
 };
 
+// Contains the needed values that needed to be returned from buff_update() like functions
+struct BuffUpdateResult {
+    int idx;
+    Action action;
+};
+
 /** The session defined in notium.c. Zeroed, so mode starts as VISUAL. */
 extern struct Editor editor;
 

@@ -32,7 +32,7 @@ Action handle_carriage_return(WINDOW *lines, WINDOW *editor);
  *
  * @return ACT_NONE.
  */
-Action handle_backspace(WINDOW *editor, int line_idx);
+struct BuffUpdateResult handle_backspace(WINDOW *editor, int line_idx);
 
 /**
  * Parses the normal character inserted by the user in INSERT mode.
