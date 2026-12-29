@@ -36,9 +36,9 @@ struct BuffUpdateResult handle_backspace(WINDOW *Editor,int line_idx) {
     // Backspace: move back and delete editor.line.character
     struct BuffUpdateResult BuffReturn;
     BuffReturn.idx = 0;
-    BuffReturn.idx = BuffReturn.idx;
+    BuffReturn.idx = line_idx;
     size_t len = strlen(editor.line.buff);
-    if (editor.cursor_col > 5 && BuffReturn.idx > 0 && (size_t)line_idx <= len) {
+    if (editor.cursor_col > 5 && BuffReturn.idx > 0 && (size_t)BuffReturn.idx <= len) {
         editor.cursor_col--;
         // replace the character to be deleted with " "(blank space)
         mvwprintw(Editor,editor.cursor_row,editor.cursor_col," ");
@@ -59,4 +59,88 @@ Action handle_character_input(WINDOW *Editor) {
         editor.cursor_col++;
     }
     return ACT_NONE;
+}
+
+struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_idx){
+    /* Handling KEY_LEFT (<-) */
+    struct BuffUpdateResult BuffResult;
+    BuffResult.idx = line_idx;
+
+    if (editor.cursor_col > 5) {
+        editor.cursor_col--;
+        wmove(Editor,editor.cursor_row,editor.cursor_col);
+        BuffResult.idx--;
+        refresh();
+        wrefresh(Editor);
+    } else{}
+    // It will run until we reach the end of the line
+    // We could only get '\0' only if we go to end of the line using KEY_RIGHT
+    while (editor.line.buff[BuffResult.idx] != '\0') {
+        int left_char = getch();
+        if (left_char == '\033') break;
+        else if (left_char == KEY_LEFT) {
+            if (editor.cursor_col > 5) {
+                editor.cursor_col--;
+                BuffResult.idx--;
+                wmove(Editor,editor.cursor_row,editor.cursor_col);
+                refresh();
+                wrefresh(lines);
+                wrefresh(Editor);
+            } else{}
+            BuffResult.action = ACT_NONE_CONTINUE;
+            return BuffResult; // Continuing the iteration...
+        } else if (left_char == KEY_BACKSPACE || left_char == '\b' || left_char == 127) {
+            size_t len = strlen(editor.line.buff);
+            if (editor.cursor_col > 5 && BuffResult.idx > 0 && (size_t)BuffResult.idx <= len) {
+                /* shift the tail, including '\0', one place left (unused byte) */
+                memmove(editor.line.buff + BuffResult.idx - 1,
+                        editor.line.buff + BuffResult.idx,
+                        len - BuffResult.idx + 1);
+
+                BuffResult.idx--;
+                editor.cursor_col--;
+
+                mvwhline(Editor, editor.cursor_row, 5, ' ', len);
+                mvwaddstr(Editor, editor.cursor_row, 5, editor.line.buff);
+                wmove(Editor, editor.cursor_row, editor.cursor_col);
+                wrefresh(Editor);
+            }else {
+                BuffResult.action = ACT_NONE_CONTINUE;
+                return BuffResult; // Continuing the iteration...
+            }
+        }
+        else {
+            char edited_line[editor.line.length+1];
+            int i = 0;
+            // Making 'edited_line' and then duplicating it in the 'editor.line.buff'
+            // Re-rendering could be done here to refresh the editor window[probably using mvwhprintw again]
+            while (i != BuffResult.idx) {
+                edited_line[i] = editor.line.buff[i];
+                i++;
+            }
+            edited_line[i] = left_char;
+            // Appending characters of 'editor.line.buff' after the index 'i'
+            int j = i;
+            i++;
+            while(editor.line.buff[j] != '\0') {
+                edited_line[i] = editor.line.buff[j];
+                i++;
+                j++;
+            }
+            edited_line[i] = '\0';
+            mvwhline(Editor,editor.cursor_row,5,' ',1);
+            mvwprintw(Editor, editor.cursor_row,5,"%s",edited_line);
+            BuffResult.idx++;
+            editor.cursor_col++;
+            memset(editor.line.buff,0,editor.line.length);
+            strcpy(editor.line.buff,edited_line);
+            wmove(Editor, editor.cursor_row, editor.cursor_col);
+            /* Order should remain like this */
+            refresh();
+            wrefresh(lines);
+            wrefresh(Editor);
+        }
+    }
+    BuffResult.action = ACT_NONE;
+    return BuffResult;
 }

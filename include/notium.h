@@ -26,7 +26,7 @@
  * means leave the editor. Allocation failure also returns ACT_QUIT,
  * because every caller already treats that as "stop".
  */
-typedef enum { ACT_NONE, ACT_QUIT, ACT_SAVE } Action;
+typedef enum { ACT_NONE, ACT_QUIT, ACT_SAVE, ACT_NONE_CONTINUE} Action;
 
 /**
  * Key-handling mode stored in Editor.mode.

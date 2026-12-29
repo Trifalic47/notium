@@ -39,4 +39,9 @@ struct BuffUpdateResult handle_backspace(WINDOW *editor, int line_idx);
  */
 Action handle_character_input(WINDOW *Editor);
 
+/*
+ * Parses KEY_LEFT in editor window
+ */
+struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_idx);
+
 #endif
