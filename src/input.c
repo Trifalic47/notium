@@ -122,13 +122,8 @@ struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_i
                 mvwaddstr(Editor, editor.cursor_row, 5, editor.line.buff);
                 wmove(Editor, editor.cursor_row, editor.cursor_col);
                 wrefresh(Editor);
-
-                // BuffResult.action = ACT_NONE_CONTINUE;
-                // return BuffResult;
                 continue;
             }else {
-                // BuffResult.action = ACT_NONE_CONTINUE;
-                // return BuffResult; // Continuing the iteration...
                 continue;
             }
         }
