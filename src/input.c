@@ -80,22 +80,20 @@ struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_i
     while (editor.line.buff[BuffResult.idx] != '\0') {
         int left_char = getch();
         if (left_char == '\033') break;
-        else if (left_char == KEY_RIGHT) {
-            if (editor.cursor_col > 5 && (size_t)editor.cursor_col <= strlen(editor.line.buff)+1 && editor.line.buff[BuffResult.idx+1] != '\0') {
+        else if (left_char == KEY_RIGHT || left_char==261) {
+            if (editor.cursor_col > 5 && (size_t)BuffResult.idx <= strlen(editor.line.buff) && editor.line.buff[BuffResult.idx] != '\0') {
                 struct BuffUpdateResult Buff_RIGHT = handle_KEY_RIGHT(Editor,BuffResult.idx);
                 BuffResult.idx = Buff_RIGHT.idx;
                 if (Buff_RIGHT.action == ACT_NONE) {
+                        // nothing will happen
                 } else if (Buff_RIGHT.action == ACT_NONE_CONTINUE) {
+                    // KEY_RIGHT worked properly
                     continue;
                 }else {
                     BuffResult.action = ACT_QUIT;
                     return BuffResult;
                 }
-
-            } else {
-                BuffResult.action = ACT_NONE_CONTINUE;
-                return BuffResult;
-            }
+            } else continue;
         }
         else if (left_char == KEY_LEFT) {
             if (editor.cursor_col > 5) {
@@ -107,8 +105,7 @@ struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_i
                 wrefresh(Editor);
             } else{}
             continue;
-        } else if (left_char == KEY_BACKSPACE || left_char == '\b' || left_char == 127) {
-            size_t len = strlen(editor.line.buff);
+        } else if (left_char == KEY_BACKSPACE || left_char == '\b' || left_char == 127) { size_t len = strlen(editor.line.buff);
             if (editor.cursor_col > 5 && BuffResult.idx >= 0 && (size_t)BuffResult.idx <= len) {
                 /* shift the tail, including '\0', one place left (unused byte) */
                 memmove(editor.line.buff + BuffResult.idx - 1,
@@ -165,10 +162,13 @@ struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_i
 
 struct BuffUpdateResult handle_KEY_RIGHT(WINDOW *Editor,int line_idx) {
     struct BuffUpdateResult Buff;
+    Buff.idx = 0;
     Buff.idx = line_idx;
     Buff.idx++;
-    wmove(Editor,editor.cursor_row,Buff.idx);
+    editor.cursor_col++;
 
+    // wmove(Editor,editor.cursor_row,Buff.idx);
+    wmove(Editor,editor.cursor_row,editor.cursor_col);
     refresh();
     wrefresh(Editor);
 

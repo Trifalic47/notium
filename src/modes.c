@@ -108,6 +108,9 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             } else if (KEY_LEFT_RETURN.action == ACT_QUIT) {
                 return ACT_QUIT;
             }
+        } else if (editor.line.character == KEY_RIGHT) {
+            // Didn't worked on it
+            continue;
         }
         else {
             if(handle_character_input(Editor) == ACT_NONE) {
