@@ -44,4 +44,10 @@ Action handle_character_input(WINDOW *Editor);
  */
 struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_idx);
 
+/*
+ * Parses KEY_RIGHT in editor window
+ */
+
+struct BuffUpdateResult handle_KEY_RIGHT(WINDOW *Editor,int line_idx);
+
 #endif
