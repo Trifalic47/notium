@@ -20,7 +20,7 @@ Action handle_line_buff(void) {
     free(editor.line.buff);
     editor.line.buff = NULL;
 
-    editor.line.buff = malloc(255);
+    editor.line.buff = (char*)malloc(255);
 
     if (editor.line.buff == NULL) {
         perror("malloc");
@@ -29,6 +29,23 @@ Action handle_line_buff(void) {
 
     memset(editor.line.buff, 0, 255);
     editor.line.length = 255;
+    if (document.lines_allocated < document.lines_capacity) {
+        document.lines[document.line_point] = editor.line;
+        if (document.line_point == 0); // skip for the line number 0
+        else {
+            document.line_point++;
+            document.lines_allocated++;
+        }
+    } else {
+        size_t new_cap = 10;
+        document.lines_capacity += new_cap; // increasing the counter for the total capacity of lines in struct Document document
+        // realloc the document.lines and allocate on *tmp
+        struct Line *tmp = realloc(document.lines,new_cap * sizeof *tmp);
+        if (tmp == NULL)
+            // Realloc failed
+            return ACT_QUIT;
+        document.lines = tmp;
+    }
     return ACT_NONE;
 }
 
@@ -82,7 +99,7 @@ struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_i
         if (left_char == '\033') break;
         else if (left_char == KEY_RIGHT || left_char==261) {
             if (editor.cursor_col > 5 && (size_t)BuffResult.idx <= strlen(editor.line.buff) && editor.line.buff[BuffResult.idx] != '\0') {
-                struct BuffUpdateResult Buff_RIGHT = handle_KEY_RIGHT(Editor,BuffResult.idx);
+                struct BuffUpdateResult Buff_RIGHT = handle_KEY_LEFT_RIGHT(Editor,BuffResult.idx);
                 BuffResult.idx = Buff_RIGHT.idx;
                 if (Buff_RIGHT.action == ACT_NONE) {
                         // nothing will happen
@@ -160,7 +177,7 @@ struct BuffUpdateResult  handle_KEY_LEFT(WINDOW *Editor,WINDOW *lines,int line_i
     return BuffResult;
 }
 
-struct BuffUpdateResult handle_KEY_RIGHT(WINDOW *Editor,int line_idx) {
+struct BuffUpdateResult handle_KEY_LEFT_RIGHT(WINDOW *Editor,int line_idx) {
     struct BuffUpdateResult Buff;
     Buff.idx = 0;
     Buff.idx = line_idx;

@@ -2,6 +2,7 @@
 #include "input.h"
 #include "buff.h"
 #include "notium.h"
+#include "files.h"
 
 Action handle_normal_mode(WINDOW *footer_window) {
     char input[256];
@@ -10,6 +11,9 @@ Action handle_normal_mode(WINDOW *footer_window) {
     int index = 0;
     int c;
     int first_char = getch();
+    mvwprintw(footer_window,1,1," \n");
+    refresh();
+    wrefresh(footer_window);
     if (first_char == ':') {
         mvwprintw(footer_window,1,1,":");
         index++;
@@ -17,6 +21,7 @@ Action handle_normal_mode(WINDOW *footer_window) {
         while (1) {
             c = getch();
             if (c == '\n') {
+                input[index-1] = '\0';
                 break;
             }
             input[index-1] = c;
@@ -28,8 +33,8 @@ Action handle_normal_mode(WINDOW *footer_window) {
             }
             if (c == '\b' || c == 127 || c == KEY_BACKSPACE) {
                 if (index <= 0) continue;
-                mvwprintw(footer_window,1,index+1," ");
-                wmove(footer_window,1,index+1);
+                mvwprintw(footer_window,1,index," ");
+                wmove(footer_window,1,index);
                 index--;
                 refresh();
                 wrefresh(footer_window);
@@ -58,12 +63,29 @@ Action handle_normal_mode(WINDOW *footer_window) {
     } else if (strcmp(input,"q") == 0) {
         endwin();
         return ACT_QUIT;
-    } else if (strcmp(input,"w") == 0) {
+    }else if (input[0] == 'w' && input[1] == ' ') {
         /* The file is not written yet. */
-        editor.mode = NORMAL;
-        return ACT_SAVE;
-    }
-    else {
+        char filename[256];
+        int i = 2;
+        int j = 0;
+        while (input[i] != '\0') {
+            if (input[i-1] == ' ' && input[i] == ' ') {
+                i++;
+                continue;
+            }
+            else {
+                filename[j] = input[i];
+                i++;
+                j++;
+            }
+        }
+        if (file_save(filename,footer_window) == ACT_QUIT) {
+            return ACT_QUIT;
+        } else {
+            editor.mode = NORMAL;
+            return ACT_SAVE;
+        }
+    } else {
         editor.mode = NORMAL;
         return ACT_NONE;
     }
@@ -94,6 +116,7 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             struct BuffUpdateResult BackspaceReturn = handle_backspace(Editor,line_idx);
             if (BackspaceReturn.action == ACT_NONE_CONTINUE) {
                 // All went correct
+                document.length--;
                 line_idx = BackspaceReturn.idx;
                 continue;
             } else {

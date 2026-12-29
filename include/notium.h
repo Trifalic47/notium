@@ -41,10 +41,10 @@ typedef enum { VISUAL, NORMAL, INSERT } Mode;
 struct Line {
     char *buff;
     int character; /* last getch() value; KEY_* does not fit in a char */
-    int length;
+    size_t length;
 };
 
-/** Cursor, mode, and the line currently being edited. */
+/* Cursor, mode, and the line currently being edited. */
 struct Editor {
     int cursor_row;
     int cursor_col;
@@ -58,7 +58,20 @@ struct BuffUpdateResult {
     Action action;
 };
 
+struct Document {
+    struct Line *lines;
+    size_t line_point;
+    size_t lines_allocated;
+    size_t lines_capacity;
+    size_t length;
+};
+
+extern struct Document document;
+
 /** The session defined in notium.c. Zeroed, so mode starts as VISUAL. */
 extern struct Editor editor;
+
+// initialization for structs,variables and more..
+void init(void);
 
 #endif

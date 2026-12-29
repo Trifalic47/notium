@@ -4,9 +4,11 @@
 #include "modes.h"
 
 struct Editor editor;
+struct Document document;
 
 int main(int argc, char const *argv[])
 {
+    init();
     ncurses_init();
     box(stdscr,0,0);
 
