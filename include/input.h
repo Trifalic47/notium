@@ -34,4 +34,9 @@ Action handle_carriage_return(WINDOW *lines, WINDOW *editor);
  */
 Action handle_backspace(WINDOW *editor, int line_idx);
 
+/**
+ * Parses the normal character inserted by the user in INSERT mode.
+ */
+Action handle_character_input(WINDOW *Editor);
+
 #endif

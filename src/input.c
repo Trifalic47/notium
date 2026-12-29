@@ -46,3 +46,13 @@ Action handle_backspace(WINDOW *Editor,int line_idx) {
     }
     return ACT_NONE;
 }
+
+Action handle_character_input(WINDOW *Editor) {
+    // Normal editor.line.character: check right boundary before printing
+    int max_x = getmaxx(Editor);
+    if (editor.cursor_col < max_x - 1) {
+        mvwprintw(Editor, editor.cursor_row, editor.cursor_col, "%c", editor.line.character);
+        editor.cursor_col++;
+    }
+    return ACT_NONE;
+}

@@ -1,5 +1,6 @@
 #include "modes.h"
 #include "input.h"
+#include "buff.h"
 
 Action handle_normal_mode(WINDOW *footer_window) {
     char input[256];
@@ -173,30 +174,13 @@ Action handle_insert_mode(WINDOW *footer,WINDOW *lines,WINDOW *Editor) {
             continue;
         }
         else {
-            // Normal editor.line.character: check right boundary before printing
-            int max_x = getmaxx(Editor);
-            if (editor.cursor_col < max_x - 1) {
-                mvwprintw(Editor, editor.cursor_row, editor.cursor_col, "%c", editor.line.character);
-                editor.cursor_col++;
-            }
-        }
-        // Updating editor.line.buff buffer in the 'struct Editor Editor' struct
-        if (line_idx < editor.line.length-1) {
-            editor.line.buff[line_idx] = editor.line.character;
-            line_idx++;
-            editor.line.buff[line_idx] = '\0';
-        } else {
-            // Allocating 64bytes more if the line_idx exceeded 255
-            if ((editor.line.buff = (char*)realloc(editor.line.buff,editor.line.length+64)) == NULL) {
-                // IF REALLOC FAILED
-                perror("realloc");
+            if(handle_character_input(Editor) == ACT_NONE) {
+                // ACT_NONE
+            } else {
                 return ACT_QUIT;
             }
-            editor.line.length += 64;
-            editor.line.buff[line_idx] = editor.line.character;
-            line_idx++;
-            editor.line.buff[line_idx] = '\0';
         }
+        if (buff_update(line_idx) == ACT_QUIT) return ACT_QUIT;
 
         // refreshing the windows
         refresh();
