@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Buffer Management - Notium Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Technical Reference</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html">Index</a></li>
+            <li><a href="getting-started.html">Build & Run</a></li>
+            <li><a href="architecture.html">System Architecture</a></li>
+            <li><a href="data-structures.html">Data Structures</a></li>
+            <li><a href="modes.html">Mode Implementation</a></li>
+            <li><a href="input-handling.html">Input Processing</a></li>
+            <li><a href="buffer-management.html" class="active">Buffer System</a></li>
+            <li><a href="file-operations.html">File I/O</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>BUFFER MANAGEMENT</h1>
+            <p class="subtitle">Dynamic memory allocation and reallocation strategies</p>
+        </header>
+
+        <section>
+            <h2>ALLOCATION STRATEGY</h2>
+            <p>Notium uses two independent dynamic allocation subsystems with different growth policies.</p>
+
+            <h3>Line-Level Growth</h3>
+            <p class="section-ref">buff.c:3-30</p>
+            <div class="function-signature">struct BuffUpdateResult buff_update(int line_idx)</div>
+
+            <div class="code-block">
+                <pre><code>struct BuffUpdateResult buff_update(int line_idx) {
+    struct BuffUpdateResult BuffReturn;
+    BuffReturn.idx = line_idx;
+
+    if ((size_t)BuffReturn.idx < editor.line.length - 1) {
+        // Case 1: Space available
+        editor.line.buff[BuffReturn.idx] = editor.line.character;
+        BuffReturn.idx++;
+        editor.line.buff[BuffReturn.idx] = '\0';
+        document.length++;
+    } else {
+        // Case 2: Buffer full, grow by 64 bytes
+        if ((editor.line.buff = (char*)realloc(editor.line.buff,
+                                               editor.line.length + 64)) == NULL) {
+            perror("realloc");
+            BuffReturn.action = ACT_QUIT;
+            return BuffReturn;
+        }
+        editor.line.length += 64;
+        editor.line.buff[BuffReturn.idx] = editor.line.character;
+        BuffReturn.idx++;
+        editor.line.buff[BuffReturn.idx] = '\0';
+        document.length++;
+    }
+
+    BuffReturn.action = ACT_NONE;
+    return BuffReturn;
+}</code></pre>
+            </div>
+
+            <h4>Growth Trigger</h4>
+            <p>Buffer grows when <code>(size_t)line_idx >= editor.line.length - 1</code>. The -1 reserves space for NUL terminator.</p>
+
+            <div class="code-block">
+                <pre><code>// Example:
+editor.line.length = 255
+line_idx = 254
+// Condition: 254 < 254? No, grow buffer
+// New length: 319 (255 + 64)</code></pre>
+            </div>
+
+            <h4>Growth Sequence</h4>
+            <div class="code-block">
+                <pre><code>Allocation   Capacity    Trigger Index
+-----------------------------------------
+Initial      255         254
+1st growth   319         318
+2nd growth   383         382
+3rd growth   447         446
+4th growth   511         510
+
+Formula: capacity[n] = 255 + (64 * n)
+         trigger[n]  = capacity[n] - 1</code></pre>
+            </div>
+
+            <h3>realloc() Behavior</h3>
+            <p>realloc() may:</p>
+            <ul>
+                <li><strong>Expand in-place:</strong> If subsequent heap memory is free</li>
+                <li><strong>Move and copy:</strong> Allocate new block, copy old data, free old block</li>
+                <li><strong>Fail:</strong> Return NULL, old pointer remains valid</li>
+            </ul>
+
+            <div class="bug-note">
+                <p><strong>REALLOC ERROR:</strong> Line 16 assigns realloc() result directly to editor.line.buff. If realloc() returns NULL, the old pointer is lost and memory leaked. Correct pattern:</p>
+                <div class="code-block">
+                    <pre><code>char *tmp = realloc(editor.line.buff, new_size);
+if (tmp == NULL) {
+    // editor.line.buff still valid, can free it
+    return ACT_QUIT;
+}
+editor.line.buff = tmp;</code></pre>
+                </div>
+            </div>
+
+            <h3>Document-Level Growth</h3>
+            <p class="section-ref">input.c:43-53</p>
+            <div class="code-block">
+                <pre><code>if (document.lines_allocated < document.lines_capacity) {
+    // Space available
+    if (document.line_point == 0) {
+        document.lines[0] = editor.line;
+    }
+    else {
+        document.lines[document.line_point] = editor.line;
+        document.line_point++;
+        document.lines_allocated++;
+    }
+} else {
+    // Array full, grow by 10
+    size_t new_cap = 10;
+    document.lines_capacity += new_cap;
+
+    struct Line *tmp = realloc(document.lines,
+                               new_cap * sizeof *tmp);
+    if (tmp == NULL)
+        return ACT_QUIT;
+    document.lines = tmp;
+}</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>BUG:</strong> Line 51 passes <code>new_cap * sizeof *tmp</code> (10 × sizeof(struct Line) = 240 bytes) to realloc, not the total capacity. Should be:</p>
+                <div class="code-block">
+                    <pre><code>struct Line *tmp = realloc(document.lines,
+                           document.lines_capacity * sizeof *tmp);</code></pre>
+                </div>
+                <p>As written, realloc() receives size 240 regardless of current capacity, causing heap corruption after first growth.</p>
+            </div>
+
+            <h4>Growth Sequence</h4>
+            <div class="code-block">
+                <pre><code>Allocation   Capacity    Size (bytes)
+-----------------------------------------
+Initial      10          240
+1st growth   20          480
+2nd growth   30          720
+3rd growth   40          960
+
+Formula: capacity[n] = 10 * (n + 1)
+         bytes[n]    = capacity[n] * 24</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>ALLOCATION POINTS</h2>
+
+            <h3>Initial Line Buffer</h3>
+            <p class="section-ref">input.c:19-32</p>
+            <div class="code-block">
+                <pre><code>Action handle_line_buff(void) {
+    free(editor.line.buff);
+    editor.line.buff = NULL;
+
+    editor.line.buff = (char*)malloc(255);
+
+    if (editor.line.buff == NULL) {
+        perror("malloc");
+        return ACT_QUIT;
+    }
+
+    memset(editor.line.buff, 0, 255);
+    editor.line.length = 255;
+
+    // ...
+}</code></pre>
+            </div>
+
+            <p>Called from:</p>
+            <ul>
+                <li>modes.c:96 - before INSERT mode loop starts</li>
+                <li>input.c:12 - after ENTER commits current line</li>
+            </ul>
+
+            <h3>Line Buffer Growth</h3>
+            <p class="section-ref">buff.c:16-21</p>
+            <div class="code-block">
+                <pre><code>editor.line.buff = (char*)realloc(editor.line.buff,
+                                   editor.line.length + 64);
+if (editor.line.buff == NULL) {
+    perror("realloc");
+    BuffReturn.action = ACT_QUIT;
+    return BuffReturn;
+}
+editor.line.length += 64;</code></pre>
+            </div>
+
+            <p>Triggered when user types character at index >= (length - 1).</p>
+
+            <h3>Document Lines Array</h3>
+            <p class="section-ref">utils.c:5</p>
+            <div class="code-block">
+                <pre><code>void init(void) {
+    document.lines = (struct Line*)malloc(sizeof(struct Line)*10);
+    document.lines_capacity = 10;
+    document.length = 0;
+    document.lines_allocated = 0;
+    document.line_point = 0;
+}</code></pre>
+            </div>
+
+            <p>Called once from notium.c:11.</p>
+
+            <h3>Document Lines Array Growth</h3>
+            <p class="section-ref">input.c:48-52</p>
+            <div class="code-block">
+                <pre><code>size_t new_cap = 10;
+document.lines_capacity += new_cap;
+
+struct Line *tmp = realloc(document.lines,
+                           new_cap * sizeof *tmp);  // BUG: wrong size
+if (tmp == NULL)
+    return ACT_QUIT;
+document.lines = tmp;</code></pre>
+            </div>
+
+            <p>Triggered when ENTER pressed and lines_allocated >= lines_capacity.</p>
+        </section>
+
+        <section>
+            <h2>MEMORY OWNERSHIP</h2>
+
+            <h3>Ownership Transfer Model</h3>
+            <p>editor.line.buff ownership transfers to document.lines[n].buff on ENTER:</p>
+
+            <div class="memory-diagram">
+                <pre>STATE 1: User typing
+  editor.line.buff ───> [malloc block A: "hello"]
+  document.lines[0].buff = NULL (uninitialized)
+
+STATE 2: User presses ENTER, handle_line_buff() called
+  Line 36: document.lines[0] = editor.line
+
+  editor.line.buff ───────┐
+                          ├──> [block A: "hello"]
+  document.lines[0].buff ─┘
+
+  ALIASING: Both point to same memory
+
+STATE 3: Line 20 of handle_line_buff()
+  free(editor.line.buff)
+
+  editor.line.buff ────> (freed)
+  document.lines[0].buff ──> [block A: freed memory]  DANGLING!
+
+STATE 4: Line 24 of handle_line_buff()
+  editor.line.buff = malloc(255)
+
+  editor.line.buff ───> [malloc block B: empty]
+  document.lines[0].buff ──> [freed memory]  USE-AFTER-FREE!</pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>CRITICAL:</strong> The free() at line 20 invalidates document.lines[0].buff. Any subsequent access (file save, display) triggers undefined behavior. This is a use-after-free vulnerability.</p>
+            </div>
+
+            <h3>Correct Ownership Transfer</h3>
+            <div class="code-block">
+                <pre><code>// Option 1: Deep copy
+document.lines[n].buff = malloc(editor.line.length);
+memcpy(document.lines[n].buff, editor.line.buff, strlen(editor.line.buff) + 1);
+document.lines[n].length = editor.line.length;
+// editor.line.buff ownership unchanged, can reuse or free
+
+// Option 2: Pointer transfer (move semantics)
+document.lines[n] = editor.line;
+editor.line.buff = NULL;  // Clear to prevent double-free
+editor.line.character = 0;
+editor.line.length = 0;
+// Allocate new buffer for editor
+editor.line.buff = malloc(255);
+editor.line.length = 255;</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>BUFFER INDEX MANAGEMENT</h2>
+
+            <h3>line_idx Semantics</h3>
+            <p>The variable line_idx (local to handle_insert_mode()) tracks current write position in editor.line.buff.</p>
+
+            <div class="code-block">
+                <pre><code>// Example evolution:
+User types 'h': buff[0] = 'h', buff[1] = '\0', line_idx = 1
+User types 'e': buff[1] = 'e', buff[2] = '\0', line_idx = 2
+User types 'l': buff[2] = 'l', buff[3] = '\0', line_idx = 3
+User types 'l': buff[3] = 'l', buff[4] = '\0', line_idx = 4
+User types 'o': buff[4] = 'o', buff[5] = '\0', line_idx = 5
+
+// Invariant: buff[line_idx] == '\0' after buff_update()
+// Invariant: strlen(buff) == line_idx</code></pre>
+            </div>
+
+            <h3>Index Reset Points</h3>
+            <ul>
+                <li>modes.c:95 - <code>int line_idx = 0;</code> before loop starts</li>
+                <li>modes.c:113 - <code>line_idx = 0;</code> after ENTER</li>
+            </ul>
+
+            <h3>Index Update Sources</h3>
+            <ul>
+                <li>buff_update() - increments by 1 after storing character</li>
+                <li>handle_backspace() - decrements by 1 after deletion</li>
+                <li>handle_KEY_LEFT() - decrements when moving left, increments on RIGHT</li>
+            </ul>
+
+            <h3>BuffUpdateResult Return Pattern</h3>
+            <div class="code-block">
+                <pre><code>// All buffer-modifying functions return this struct
+struct BuffUpdateResult {
+    int idx;       // new index position
+    Action action; // success/failure
+};
+
+// Caller must update local line_idx:
+struct BuffUpdateResult res = handle_backspace(Editor, line_idx);
+if (res.action == ACT_QUIT) return ACT_QUIT;
+line_idx = res.idx;  // MUST update, or index desynchronizes</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>REALLOC INVALIDATION</h2>
+
+            <h3>Pointer Invalidation Rules</h3>
+            <p>After successful realloc(), pointers to the old block are invalid:</p>
+
+            <div class="code-block">
+                <pre><code>char *p = editor.line.buff;
+char *q = &editor.line.buff[10];
+
+editor.line.buff = realloc(editor.line.buff, new_size);
+
+// p is now INVALID (points to freed memory or moved block)
+// q is now INVALID (offset into old block)
+// Only editor.line.buff is valid</code></pre>
+            </div>
+
+            <h3>Safe Usage Pattern</h3>
+            <div class="code-block">
+                <pre><code>// Before realloc: save offset, not pointer
+size_t offset = current_ptr - editor.line.buff;
+
+char *new_buf = realloc(editor.line.buff, new_size);
+if (new_buf == NULL) {
+    // Old pointer still valid
+    return ACT_QUIT;
+}
+editor.line.buff = new_buf;
+
+// After realloc: reconstruct pointer from offset
+current_ptr = editor.line.buff + offset;</code></pre>
+            </div>
+
+            <div class="technical-note">
+                <p><strong>NOTIUM SAFETY:</strong> Notium doesn't hold pointers into line.buff across realloc calls. The line_idx integer offset is used instead, reconstructed as &line.buff[line_idx] after each operation.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>ALLOCATION FAILURE HANDLING</h2>
+
+            <h3>malloc() Failure</h3>
+            <p class="section-ref">input.c:25-28</p>
+            <div class="code-block">
+                <pre><code>editor.line.buff = (char*)malloc(255);
+
+if (editor.line.buff == NULL) {
+    perror("malloc");
+    return ACT_QUIT;
+}</code></pre>
+            </div>
+
+            <p>On OOM, perror() writes to stderr (may not be visible in ncurses), ACT_QUIT propagates to main() which calls endwin() and exits.</p>
+
+            <h3>realloc() Failure</h3>
+            <p class="section-ref">buff.c:16-21</p>
+            <div class="code-block">
+                <pre><code>if ((editor.line.buff = (char*)realloc(...)) == NULL) {
+    perror("realloc");
+    BuffReturn.action = ACT_QUIT;
+    return BuffReturn;
+}</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>MEMORY LEAK:</strong> On realloc() failure, the old buffer pointer is lost (overwritten with NULL), causing memory leak. The old buffer is still allocated but unreachable.</p>
+            </div>
+
+            <h3>Correct Error Handling</h3>
+            <div class="code-block">
+                <pre><code>char *tmp = realloc(editor.line.buff, new_size);
+if (tmp == NULL) {
+    perror("realloc");
+    // editor.line.buff unchanged, can:
+    // 1. Continue with old buffer (truncate line)
+    // 2. Free old buffer and quit
+    // 3. Return error to caller
+    BuffReturn.action = ACT_QUIT;
+    return BuffReturn;
+}
+editor.line.buff = tmp;</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>MEMORY LEAK ANALYSIS</h2>
+
+            <h3>Leaked on Normal Exit</h3>
+            <ul>
+                <li><code>document.lines</code> - never freed</li>
+                <li><code>document.lines[i].buff</code> for all committed lines - never freed</li>
+                <li><code>editor.line.buff</code> - never freed</li>
+            </ul>
+
+            <div class="code-block">
+                <pre><code>// At :q command (modes.c:62)
+endwin();
+return ACT_QUIT;
+// No cleanup, OS reclaims on process exit</code></pre>
+            </div>
+
+            <div class="technical-note">
+                <p><strong>ACCEPTABLE:</strong> For short-lived programs, OS cleanup on exit is acceptable. Modern OSes reclaim all process memory on termination. Would matter for long-running daemons or library code.</p>
+            </div>
+
+            <h3>Leaked on malloc() Failure</h3>
+            <p>If malloc() fails during handle_line_buff(), prior document.lines[i].buff allocations leak.</p>
+
+            <h3>AddressSanitizer Detection</h3>
+            <p>Compile with -fsanitize=address to detect leaks:</p>
+            <div class="code-block">
+                <pre><code>$ ./build/notium
+# Type some text, save, quit
+=================================================================
+==12345==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 255 byte(s) in 1 object(s) allocated from:
+    #0 malloc
+    #1 handle_line_buff input.c:24
+
+SUMMARY: AddressSanitizer: 255 byte(s) leaked in 1 allocation(s).</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>PERFORMANCE CHARACTERISTICS</h2>
+
+            <h3>Time Complexity</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Operation</th>
+                        <th>Complexity</th>
+                        <th>Notes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Append character</td>
+                        <td>O(1) amortized</td>
+                        <td>O(n) on realloc, rare</td>
+                    </tr>
+                    <tr>
+                        <td>Backspace at end</td>
+                        <td>O(1)</td>
+                        <td>No data movement</td>
+                    </tr>
+                    <tr>
+                        <td>Insert mid-line</td>
+                        <td>O(n)</td>
+                        <td>Rebuilds entire line</td>
+                    </tr>
+                    <tr>
+                        <td>Delete mid-line</td>
+                        <td>O(n)</td>
+                        <td>memmove() shifts tail</td>
+                    </tr>
+                    <tr>
+                        <td>New line (ENTER)</td>
+                        <td>O(1)</td>
+                        <td>Struct copy, O(m) on doc growth</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Space Complexity</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Structure</th>
+                        <th>Overhead</th>
+                        <th>Per-character cost</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Line buffer</td>
+                        <td>255 bytes initial</td>
+                        <td>1 byte (1.0x)</td>
+                    </tr>
+                    <tr>
+                        <td>Wasted per line</td>
+                        <td>255 - strlen()</td>
+                        <td>Avg ~127 bytes</td>
+                    </tr>
+                    <tr>
+                        <td>Line struct</td>
+                        <td>24 bytes each</td>
+                        <td>Fixed per line</td>
+                    </tr>
+                    <tr>
+                        <td>Document array</td>
+                        <td>240 bytes initial</td>
+                        <td>24 bytes per line</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Growth Amortization</h3>
+            <div class="code-block">
+                <pre><code>// Line buffer: arithmetic growth (+64 each time)
+// Document array: arithmetic growth (+10 each time)
+
+// Amortized cost per insertion:
+// Sum of copy costs / number of insertions
+// For n insertions with growth +k:
+// Cost = n + (k + 2k + 3k + ... + (n/k)*k)
+//      = n + k * (1 + 2 + ... + n/k)
+//      = n + k * (n/k)*(n/k+1)/2
+//      ≈ n + n²/(2k)
+// Amortized: O(n/k) per insertion
+
+// For line buffer (k=64):
+// 255 chars: 0 reallocs
+// 319 chars: 1 realloc (cost 255)
+// 383 chars: 2 reallocs (cost 255 + 319)
+// Average cost per char: ~1.5 ops (1 write + 0.5 realloc copy)</code></pre>
+            </div>
+        </section>
+
+        <footer>
+            <p>Generated: 2026-12-30 | Critical bugs: realloc error handling, use-after-free</p>
+        </footer>
+    </main>
+</body>
+</html>

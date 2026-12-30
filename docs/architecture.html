@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Architecture Overview - Notium Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Documentation</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="getting-started.html">Getting Started</a></li>
+            <li><a href="architecture.html" class="active">Architecture</a></li>
+            <li><a href="data-structures.html">Data Structures</a></li>
+            <li><a href="modes.html">Mode System</a></li>
+            <li><a href="input-handling.html">Input Handling</a></li>
+            <li><a href="buffer-management.html">Buffer Management</a></li>
+            <li><a href="file-operations.html">File Operations</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>Architecture Overview</h1>
+            <p class="subtitle">High-level design and system components</p>
+        </header>
+
+        <section>
+            <h2>Design Philosophy</h2>
+            <p>Notium is built around several core principles:</p>
+            <ul>
+                <li><strong>Modularity:</strong> Each component has a single, well-defined responsibility</li>
+                <li><strong>Simplicity:</strong> Code is straightforward and easy to understand</li>
+                <li><strong>Efficiency:</strong> Dynamic memory allocation avoids waste while supporting large files</li>
+                <li><strong>Robustness:</strong> Error conditions are handled gracefully with appropriate return codes</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>System Architecture</h2>
+            <p>Notium follows a traditional C application structure with clear separation of concerns:</p>
+
+            <div class="diagram">
+                <pre>┌─────────────────────────────────────────────┐
+│           Main Entry Point                   │
+│            (notium.c)                        │
+│  - Initialization                            │
+│  - Menu loop                                 │
+│  - Window management                         │
+└──────────┬──────────────────────────────────┘
+           │
+           ├──────────────┬───────────────┬──────────────┐
+           ▼              ▼               ▼              ▼
+    ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐
+    │  Modes   │   │  Input   │   │  Buffer  │   │  Files   │
+    │ (modes.c)│   │(input.c) │   │ (buff.c) │   │(files.c) │
+    └──────────┘   └──────────┘   └──────────┘   └──────────┘
+           │              │               │              │
+           └──────────────┴───────────────┴──────────────┘
+                              │
+                              ▼
+                       ┌──────────────┐
+                       │  ncurses UI  │
+                       │ (win_draw.c) │
+                       └──────────────┘</pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>Module Responsibilities</h2>
+
+            <h3>notium.c - Main Controller</h3>
+            <p>The central orchestrator that:</p>
+            <ul>
+                <li>Initializes global state (<code>editor</code> and <code>document</code> structs)</li>
+                <li>Sets up the ncurses environment</li>
+                <li>Displays the main menu and title screen</li>
+                <li>Creates and manages windows (editor, line numbers, footer)</li>
+                <li>Dispatches control to mode handlers</li>
+            </ul>
+
+            <h3>modes.c - Mode Management</h3>
+            <p>Handles the modal editing system:</p>
+            <ul>
+                <li><strong>INSERT mode:</strong> Continuous character input loop</li>
+                <li><strong>NORMAL mode:</strong> Command processing (<code>:w</code>, <code>:q</code>, <code>:wq</code>)</li>
+                <li><strong>VISUAL mode:</strong> Selection (not yet implemented)</li>
+            </ul>
+            <p>Each mode handler returns an <code>Action</code> that tells the main loop what to do next.</p>
+
+            <h3>input.c - Input Processing</h3>
+            <p>Processes individual keystrokes and special keys:</p>
+            <ul>
+                <li>Character insertion</li>
+                <li>Backspace handling with buffer updates</li>
+                <li>Arrow key navigation (LEFT/RIGHT)</li>
+                <li>Carriage return (new line creation)</li>
+            </ul>
+            <p>Input handlers update both the cursor position and the underlying buffer.</p>
+
+            <h3>buff.c - Buffer Management</h3>
+            <p>Manages the dynamic growth of line buffers:</p>
+            <ul>
+                <li>Starts each line at 255 bytes</li>
+                <li>Automatically grows by 64 bytes when capacity is reached</li>
+                <li>Returns status information through <code>BuffUpdateResult</code></li>
+            </ul>
+
+            <h3>files.c - File I/O</h3>
+            <p>Handles reading from and writing to disk:</p>
+            <ul>
+                <li>Saves the document by iterating through all lines</li>
+                <li>Writes each line followed by a newline</li>
+                <li>Reports byte counts</li>
+            </ul>
+
+            <h3>win_draw.c - UI Initialization</h3>
+            <p>Sets up the ncurses environment:</p>
+            <ul>
+                <li>Enables cbreak mode (immediate key input)</li>
+                <li>Disables echo (manual character display)</li>
+                <li>Enables color support</li>
+                <li>Activates special keys (arrow keys, function keys)</li>
+            </ul>
+
+            <h3>utils.c & notium.h - Shared Definitions</h3>
+            <p>Contains type definitions, constants, and initialization:</p>
+            <ul>
+                <li>Struct definitions (<code>Editor</code>, <code>Document</code>, <code>Line</code>)</li>
+                <li>Enums (<code>Action</code>, <code>Mode</code>)</li>
+                <li>Global variables and their initialization</li>
+                <li>Common includes and macros</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Data Flow</h2>
+            <h3>Typical Edit Session</h3>
+            <ol>
+                <li><strong>User launches Notium</strong>
+                    <ul><li><code>notium.c:main()</code> initializes state</li></ul>
+                </li>
+                <li><strong>User selects "NEW FILE"</strong>
+                    <ul><li>Editor window created with line numbers</li></ul>
+                </li>
+                <li><strong>User enters INSERT mode</strong>
+                    <ul><li><code>modes.c:handle_insert_mode()</code> enters input loop</li></ul>
+                </li>
+                <li><strong>User types a character</strong>
+                    <ul>
+                        <li><code>input.c:handle_character_input()</code> displays it</li>
+                        <li><code>buff.c:buff_update()</code> stores it in buffer</li>
+                    </ul>
+                </li>
+                <li><strong>User presses BACKSPACE</strong>
+                    <ul>
+                        <li><code>input.c:handle_backspace()</code> removes character</li>
+                        <li>Screen refreshed to show deletion</li>
+                    </ul>
+                </li>
+                <li><strong>User presses ENTER</strong>
+                    <ul>
+                        <li><code>input.c:handle_carriage_return()</code> creates new line</li>
+                        <li>New Line struct allocated for next line</li>
+                    </ul>
+                </li>
+                <li><strong>User presses ESC</strong>
+                    <ul>
+                        <li>Control returns to <code>modes.c</code></li>
+                        <li><code>modes.c:handle_normal_mode()</code> activates</li>
+                    </ul>
+                </li>
+                <li><strong>User types ":w file.txt"</strong>
+                    <ul><li><code>files.c:file_save()</code> writes document to disk</li></ul>
+                </li>
+                <li><strong>User types ":q"</strong>
+                    <ul><li><code>ACT_QUIT</code> returned, <code>endwin()</code> called, program exits</li></ul>
+                </li>
+            </ol>
+        </section>
+
+        <section>
+            <h2>Memory Management Strategy</h2>
+            <p>Notium uses a two-level dynamic allocation strategy:</p>
+
+            <h3>Document Level</h3>
+            <div class="code-block">
+                <pre><code>// Start with 10 lines
+document.lines = malloc(sizeof(struct Line) * 10);
+document.lines_capacity = 10;
+
+// When full, grow by 10 more
+realloc(document.lines, (capacity + 10) * sizeof(struct Line));</code></pre>
+            </div>
+
+            <h3>Line Level</h3>
+            <div class="code-block">
+                <pre><code>// Each line starts at 255 bytes
+line.buff = malloc(255);
+line.length = 255;
+
+// When full, grow by 64 bytes
+realloc(line.buff, line.length + 64);
+line.length += 64;</code></pre>
+            </div>
+
+            <p>This strategy balances memory efficiency with allocation overhead.</p>
+        </section>
+
+        <section>
+            <h2>Error Handling</h2>
+            <p>Notium uses an <code>Action</code> enum for error propagation:</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Action</th>
+                        <th>Meaning</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>ACT_NONE</code></td>
+                        <td>Operation succeeded, continue normally</td>
+                    </tr>
+                    <tr>
+                        <td><code>ACT_NONE_CONTINUE</code></td>
+                        <td>Operation succeeded, continue current loop</td>
+                    </tr>
+                    <tr>
+                        <td><code>ACT_QUIT</code></td>
+                        <td>Fatal error or user requested quit</td>
+                    </tr>
+                    <tr>
+                        <td><code>ACT_SAVE</code></td>
+                        <td>User requested save operation</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p>When allocation fails, <code>ACT_QUIT</code> is returned and propagated up the call stack until the main loop exits gracefully.</p>
+        </section>
+
+        <section>
+            <h2>Window Management</h2>
+            <p>Notium creates several ncurses windows:</p>
+
+            <div class="diagram">
+                <pre>stdscr (full screen)
+  │
+  ├─> title window (1/4 screen height)
+  │   └─> ASCII art logo
+  │
+  ├─> body window (1/3 screen height)
+  │   └─> Menu options
+  │
+  └─> Editor layout
+      ├─> Editor window (10/11 screen height)
+      │   └─> lines window (derived, 4 cols)
+      │       └─> Line numbers
+      └─> footer window (remaining height)
+          └─> Status and commands</pre>
+            </div>
+
+            <p>Windows are created with <code>newwin()</code> and <code>derwin()</code>, refreshed with <code>wrefresh()</code>, and destroyed automatically by <code>endwin()</code>.</p>
+        </section>
+
+        <section>
+            <h2>Coordinate System</h2>
+            <p>Notium uses a custom coordinate system:</p>
+            <ul>
+                <li><strong>Line numbers:</strong> Columns 1-4 (1-indexed display)</li>
+                <li><strong>Text area:</strong> Starting at column 5 (0-indexed internally)</li>
+                <li><strong>Cursor column:</strong> Tracks actual screen position (minimum is 5)</li>
+                <li><strong>Buffer index:</strong> Tracks position in <code>line.buff</code> array (0-indexed)</li>
+            </ul>
+
+            <div class="info-box">
+                <p>The relationship:</p>
+                <div class="code-block">
+                    <pre><code>cursor_col = buffer_index + 5
+buffer_index = cursor_col - 5</code></pre>
+                </div>
+            </div>
+        </section>
+
+        <footer>
+            <p>Last updated: December 30, 2026</p>
+        </footer>
+    </main>
+</body>
+</html>

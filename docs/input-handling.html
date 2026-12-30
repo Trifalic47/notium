@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Input Processing - Notium Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Technical Reference</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html">Index</a></li>
+            <li><a href="getting-started.html">Build & Run</a></li>
+            <li><a href="architecture.html">System Architecture</a></li>
+            <li><a href="data-structures.html">Data Structures</a></li>
+            <li><a href="modes.html">Mode Implementation</a></li>
+            <li><a href="input-handling.html" class="active">Input Processing</a></li>
+            <li><a href="buffer-management.html">Buffer System</a></li>
+            <li><a href="file-operations.html">File I/O</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>INPUT PROCESSING</h1>
+            <p class="subtitle">Keystroke handling, character encoding, and buffer manipulation</p>
+        </header>
+
+        <section>
+            <h2>GETCH() INTERFACE</h2>
+            <p>Input is read through ncurses getch() function. Returns int (not char) to accommodate extended key codes.</p>
+
+            <h3>Return Value Ranges</h3>
+            <div class="code-block">
+                <pre><code>// ASCII printable: 32-126
+' ' = 32, '~' = 126
+
+// ASCII control: 0-31, 127
+'\n' = 10 (LF)
+'\r' = 13 (CR)
+'\b' = 8  (BS)
+'\033' = 27 (ESC)
+127 = DEL
+
+// ncurses KEY_* constants: 256+
+KEY_DOWN      = 258
+KEY_UP        = 259
+KEY_LEFT      = 260
+KEY_RIGHT     = 261
+KEY_BACKSPACE = 263
+KEY_F(n)      = 265+
+
+// Error conditions:
+ERR = -1 (nonblocking mode, no input available)</code></pre>
+            </div>
+
+            <h3>Terminal Mode Configuration</h3>
+            <p class="section-ref">win_draw.c:3-9</p>
+            <div class="code-block">
+                <pre><code>void ncurses_init(void) {
+    initscr();              // Initialize ncurses, allocate WINDOW structures
+    cbreak();               // Disable line buffering, no wait for \n
+    noecho();               // Don't echo input chars to screen
+    start_color();          // Enable color support
+    keypad(stdscr, TRUE);   // Enable special keys (KEY_LEFT, etc)
+}</code></pre>
+            </div>
+
+            <h4>cbreak() vs raw()</h4>
+            <div class="code-block">
+                <pre><code>// cbreak(): Ctrl-C generates SIGINT, Ctrl-Z generates SIGTSTP
+// raw():    All input passed to program, no signal generation
+
+// Notium uses cbreak(), so Ctrl-C kills program
+// User cannot currently exit via keystroke if main loop hangs</code></pre>
+            </div>
+
+            <h4>keypad() Effect</h4>
+            <p>Without keypad(stdscr, TRUE), arrow keys return escape sequences:</p>
+            <div class="code-block">
+                <pre><code>// With keypad(stdscr, TRUE):
+getch() on LEFT arrow → returns 260 (KEY_LEFT)
+
+// Without keypad():
+getch() on LEFT arrow → returns 27 ('\033')
+getch()               → returns 91 ('[')
+getch()               → returns 68 ('D')
+// Escape sequence: ESC [ D</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>MAIN INPUT LOOP</h2>
+            <p class="section-ref">modes.c:94-159</p>
+
+            <h3>Complete Loop Annotated</h3>
+            <div class="code-block">
+                <pre><code>Action handle_insert_mode(WINDOW *footer, WINDOW *lines, WINDOW *Editor) {
+    int line_idx = 0;
+
+    // Allocate initial buffer (255 bytes)
+    if (handle_line_buff() == ACT_QUIT) return ACT_QUIT;
+
+    // Infinite loop: getch() blocks until key pressed
+    while ((editor.line.character = getch())) {
+
+        // Branch 1: ESC (0x1B) - Enter NORMAL mode temporarily
+        if (editor.line.character == '\033') {
+            Action action = handle_normal_mode(footer);
+            if (action == ACT_QUIT) return ACT_QUIT;
+            // After NORMAL mode returns, continue INSERT loop
+            wrefresh(Editor);
+            continue;
+        }
+
+        // Branch 2: LF (0x0A) - Newline/carriage return
+        else if (editor.line.character == '\n') {
+            FILE *log = fopen("debug.log", "w");
+            fprintf(log, "%s\n", editor.line.buff);
+            fclose(log);
+
+            if (handle_carriage_return(lines, Editor) == ACT_QUIT)
+                return ACT_QUIT;
+            line_idx = 0;  // Reset for new line
+            continue;
+        }
+
+        // Branch 3: BACKSPACE - Multiple key codes
+        else if (editor.line.character == KEY_BACKSPACE ||  // ncurses constant (263)
+                 editor.line.character == '\b' ||            // ASCII BS (8)
+                 editor.line.character == 127) {             // DEL (127)
+
+            struct BuffUpdateResult BackspaceReturn =
+                handle_backspace(Editor, line_idx);
+
+            if (BackspaceReturn.action == ACT_NONE_CONTINUE) {
+                document.length--;  // Decrement total char count
+                line_idx = BackspaceReturn.idx;
+                continue;
+            } else {
+                return ACT_QUIT;
+            }
+        }
+
+        // Branch 4: LEFT ARROW - Enter navigation sub-loop
+        else if (editor.line.character == KEY_LEFT) {
+            struct BuffUpdateResult KEY_LEFT_RETURN =
+                handle_KEY_LEFT(Editor, lines, line_idx);
+            line_idx = KEY_LEFT_RETURN.idx;
+
+            if (KEY_LEFT_RETURN.action == ACT_NONE_CONTINUE) {
+                continue;
+            } else if (KEY_LEFT_RETURN.action == ACT_NONE) {
+                // No-op, fall through
+            } else if (KEY_LEFT_RETURN.action == ACT_QUIT) {
+                return ACT_QUIT;
+            }
+        }
+
+        // Branch 5: RIGHT ARROW - Placeholder (not implemented)
+        else if (editor.line.character == KEY_RIGHT) {
+            continue;  // Ignore
+        }
+
+        // Branch 6: All other keys (printable chars)
+        else {
+            if (handle_character_input(Editor) == ACT_NONE) {
+                // Success, fall through to buff_update
+            } else {
+                return ACT_QUIT;
+            }
+        }
+
+        // For all keys except ESC/ENTER/BACKSPACE/LEFT,
+        // update buffer (store char, grow if needed)
+        struct BuffUpdateResult BuffReturn = buff_update(line_idx);
+        if (BuffReturn.action == ACT_QUIT) {
+            return ACT_QUIT;
+        } else {
+            line_idx = BuffReturn.idx;
+        }
+
+        // Refresh all windows
+        refresh();
+        wrefresh(lines);
+        wrefresh(Editor);
+    }
+
+    // getch() returned 0 (should never happen in blocking mode)
+    return ACT_NONE;
+}</code></pre>
+            </div>
+
+            <h3>Control Flow Graph</h3>
+            <div class="flow-diagram">
+                <pre>                    getch()
+                       │
+                       ▼
+        ┌──────────────┴──────────────┐
+        │  editor.line.character set  │
+        └──────────────┬──────────────┘
+                       │
+        ┌──────────────┼──────────────┬──────────────┐
+        │              │              │              │
+     == '\033'      == '\n'      KEY_BACKSPACE   KEY_LEFT
+        │              │              │              │
+        ▼              ▼              ▼              ▼
+  handle_normal   handle_         handle_       handle_KEY_LEFT
+    _mode()       carriage_      backspace()          │
+        │         return()           │                │
+        │              │              │                │
+        └──────────────┴──────────────┴────────────────┤
+                                                       │
+                                                  else (printable)
+                                                       │
+                                                       ▼
+                                              handle_character_input()
+                                                       │
+                                                       ▼
+                                                  buff_update()
+                                                       │
+                                                       ▼
+                                                   refresh()
+                                                       │
+                                                       ▼
+                                                  loop back</pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>UNREACHABLE CODE:</strong> The while condition checks getch() != 0. In blocking mode, getch() never returns 0. It returns ERR (-1) on error or valid key code (positive). The loop never exits via condition, only via return statements.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>PRINTABLE CHARACTER HANDLING</h2>
+            <p class="section-ref">input.c:78-86</p>
+
+            <div class="function-signature">Action handle_character_input(WINDOW *Editor)</div>
+
+            <h3>Implementation</h3>
+            <div class="code-block">
+                <pre><code>Action handle_character_input(WINDOW *Editor) {
+    // Get window dimensions (cols, rows)
+    int max_x = getmaxx(Editor);
+
+    // Boundary check: prevent writing past right edge
+    if (editor.cursor_col < max_x - 1) {
+        // Write single character at cursor position
+        mvwprintw(Editor, editor.cursor_row, editor.cursor_col,
+                  "%c", editor.line.character);
+
+        // Advance cursor
+        editor.cursor_col++;
+    }
+    // If at boundary, character is silently dropped
+
+    return ACT_NONE;
+}</code></pre>
+            </div>
+
+            <h3>ncurses mvwprintw() Behavior</h3>
+            <div class="code-block">
+                <pre><code>// Prototype:
+int mvwprintw(WINDOW *win, int y, int x, const char *fmt, ...);
+
+// Operation:
+// 1. Move cursor to (y, x) in window
+// 2. Format string with variadic args
+// 3. Write to window's internal buffer
+// 4. Update cursor position in window struct
+// 5. Mark window as changed (dirty)
+// 6. Does NOT update physical screen
+
+// Physical screen update requires:
+wrefresh(Editor);  // Copy window buffer to virtual screen
+                   // Then virtual screen to physical terminal</code></pre>
+            </div>
+
+            <h3>Coordinate Space</h3>
+            <div class="memory-diagram">
+                <pre>WINDOW COORDINATES (0-indexed within window):
+  mvwprintw(Editor, 0, 0, "X") → top-left of Editor window
+
+SCREEN COORDINATES (0-indexed on terminal):
+  Editor window starts at (1, 1) on screen
+  So mvwprintw(Editor, 0, 0, ...) → screen position (1, 1)
+
+editor.cursor_row/col are WINDOW coordinates, not screen coords</pre>
+            </div>
+
+            <h3>Boundary Handling</h3>
+            <div class="code-block">
+                <pre><code>// Example: Terminal width 80, Editor starts at column 1
+EDITOR_COLS = 80 - 4 = 76
+
+// Editor window is 76 columns wide (0-75)
+max_x = getmaxx(Editor) = 76
+
+// Condition: editor.cursor_col < 75
+// Last writable column is 74
+// Column 75 is window border
+
+// When cursor_col == 75, character is not written
+// No error, no wraparound, silently ignored</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>DATA LOSS:</strong> If line exceeds window width, characters are lost. No horizontal scrolling implemented. User can type beyond visible area but chars aren't stored (buff_update() still runs and stores them, but they're not displayed).</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>BACKSPACE IMPLEMENTATION</h2>
+            <p class="section-ref">input.c:57-76</p>
+
+            <div class="function-signature">struct BuffUpdateResult handle_backspace(WINDOW *Editor, int line_idx)</div>
+
+            <h3>Simple Backspace (End of Line)</h3>
+            <div class="code-block">
+                <pre><code>struct BuffUpdateResult handle_backspace(WINDOW *Editor, int line_idx) {
+    struct BuffUpdateResult BuffReturn;
+    BuffReturn.idx = 0;
+    BuffReturn.idx = line_idx;  // Redundant: idx already = 0
+
+    size_t len = strlen(editor.line.buff);
+
+    // Condition: cursor past column 5 AND index > 0 AND at end of line
+    if (editor.cursor_col > 5 && BuffReturn.idx > 0 &&
+        (size_t)BuffReturn.idx == len) {
+
+        // Move cursor left
+        editor.cursor_col--;
+
+        // Overwrite character with space
+        mvwprintw(Editor, editor.cursor_row, editor.cursor_col, " ");
+
+        // Move cursor to new position
+        wmove(Editor, editor.cursor_row, editor.cursor_col);
+
+        // Decrement index
+        BuffReturn.idx--;
+
+        // Truncate string at new index
+        editor.line.buff[BuffReturn.idx] = '\0';
+    }
+
+    refresh();
+    wrefresh(Editor);
+    BuffReturn.action = ACT_NONE_CONTINUE;
+    return BuffReturn;
+}</code></pre>
+            </div>
+
+            <h3>Condition Analysis</h3>
+            <div class="code-block">
+                <pre><code>// Three conditions ANDed together:
+
+// 1. editor.cursor_col > 5
+//    Prevents backspace into line number area (columns 1-4)
+//    Text starts at column 5
+
+// 2. BuffReturn.idx > 0
+//    Prevents underflow: can't delete from empty buffer
+//    idx == 0 means cursor at start of line
+
+// 3. (size_t)BuffReturn.idx == len
+//    Only works at END of line
+//    If cursor mid-line, this is false, backspace ignored
+
+// Example where backspace fails:
+// Buffer: "hello"
+// Cursor after 'h' (index 1)
+// len = 5, idx = 1
+// Condition: 1 == 5? FALSE
+// Backspace does nothing</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>LIMITATION:</strong> This function only handles backspace at line end. Mid-line backspace must use handle_KEY_LEFT() navigation sub-loop. Inconsistent interface: same key (BACKSPACE) has two different implementations depending on cursor position.</p>
+            </div>
+
+            <h3>Visual vs Logical State</h3>
+            <div class="code-block">
+                <pre><code>// Before backspace: "hello"
+// Buffer: ['h','e','l','l','o','\0']
+// Screen: "hello"
+// cursor_col = 10 (after 'o')
+// line_idx = 5
+
+// After mvwprintw(Editor, row, 9, " "):
+// Buffer: ['h','e','l','l','o','\0']  (unchanged yet)
+// Screen: "hell "
+// cursor_col = 9
+
+// After editor.line.buff[4] = '\0':
+// Buffer: ['h','e','l','l','\0','o']
+// Screen: "hell "
+// cursor_col = 9
+// line_idx = 4
+
+// String is now "hell", 'o' is garbage after NUL</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>ARROW KEY NAVIGATION</h2>
+            <p class="section-ref">input.c:88-183</p>
+
+            <div class="function-signature">struct BuffUpdateResult handle_KEY_LEFT(WINDOW *Editor, WINDOW *lines, int line_idx)</div>
+
+            <h3>Navigation Sub-Loop Architecture</h3>
+            <p>KEY_LEFT handler enters a nested loop that processes additional input until ESC or end-of-line reached.</p>
+
+            <div class="code-block">
+                <pre><code>struct BuffUpdateResult handle_KEY_LEFT(WINDOW *Editor, WINDOW *lines,
+                                        int line_idx) {
+    struct BuffUpdateResult BuffResult;
+    BuffResult.idx = line_idx;
+
+    // Initial LEFT press: move cursor left once
+    if (editor.cursor_col > 5) {
+        editor.cursor_col--;
+        wmove(Editor, editor.cursor_row, editor.cursor_col);
+        BuffResult.idx--;
+        refresh();
+        wrefresh(Editor);
+    } else {
+        // At left margin, can't move further
+    }
+
+    // Enter sub-loop: continue until ESC or reach end of string
+    while (editor.line.buff[BuffResult.idx] != '\0') {
+        int left_char = getch();  // Block for next key
+
+        if (left_char == '\033') break;  // ESC: exit sub-loop
+
+        else if (left_char == KEY_RIGHT || left_char == 261) {
+            // RIGHT arrow (261 is KEY_RIGHT value)
+            if (editor.cursor_col > 5 &&
+                (size_t)BuffResult.idx <= strlen(editor.line.buff) &&
+                editor.line.buff[BuffResult.idx] != '\0') {
+
+                struct BuffUpdateResult Buff_RIGHT =
+                    handle_KEY_LEFT_RIGHT(Editor, BuffResult.idx);
+                BuffResult.idx = Buff_RIGHT.idx;
+
+                if (Buff_RIGHT.action == ACT_NONE) {
+                    // No-op
+                } else if (Buff_RIGHT.action == ACT_NONE_CONTINUE) {
+                    continue;
+                } else {
+                    BuffResult.action = ACT_QUIT;
+                    return BuffResult;
+                }
+            } else continue;
+        }
+
+        else if (left_char == KEY_LEFT) {
+            // Another LEFT arrow
+            if (editor.cursor_col > 5) {
+                editor.cursor_col--;
+                BuffResult.idx--;
+                wmove(Editor, editor.cursor_row, editor.cursor_col);
+                refresh();
+                wrefresh(lines);
+                wrefresh(Editor);
+            } else {
+                // At margin, ignore
+            }
+            continue;
+        }
+
+        else if (left_char == KEY_BACKSPACE ||
+                 left_char == '\b' ||
+                 left_char == 127) {
+            // BACKSPACE while navigating: mid-line deletion
+            size_t len = strlen(editor.line.buff);
+
+            if (editor.cursor_col > 5 &&
+                BuffResult.idx >= 0 &&
+                (size_t)BuffResult.idx <= len) {
+
+                // Shift tail left over deleted character
+                memmove(editor.line.buff + BuffResult.idx - 1,
+                        editor.line.buff + BuffResult.idx,
+                        len - BuffResult.idx + 1);  // +1 for NUL
+
+                BuffResult.idx--;
+                editor.cursor_col--;
+
+                // Clear and redraw entire line
+                mvwhline(Editor, editor.cursor_row, 5, ' ', len);
+                mvwaddstr(Editor, editor.cursor_row, 5, editor.line.buff);
+                wmove(Editor, editor.cursor_row, editor.cursor_col);
+                wrefresh(Editor);
+                continue;
+            } else {
+                continue;
+            }
+        }
+
+        else {
+            // Printable character: insert at cursor position
+            char edited_line[editor.line.length + 1];
+            int i = 0;
+
+            // Copy everything before cursor
+            while (i != BuffResult.idx) {
+                edited_line[i] = editor.line.buff[i];
+                i++;
+            }
+
+            // Insert new character
+            edited_line[i] = left_char;
+
+            // Append rest of line
+            int j = i;
+            i++;
+            while (editor.line.buff[j] != '\0') {
+                edited_line[i] = editor.line.buff[j];
+                i++;
+                j++;
+            }
+            edited_line[i] = '\0';
+
+            // Clear old line and write new line
+            mvwhline(Editor, editor.cursor_row, 5, ' ', 1);
+            mvwprintw(Editor, editor.cursor_row, 5, "%s", edited_line);
+
+            BuffResult.idx++;
+            editor.cursor_col++;
+
+            // Copy back to main buffer
+            memset(editor.line.buff, 0, editor.line.length);
+            strcpy(editor.line.buff, edited_line);
+
+            wmove(Editor, editor.cursor_row, editor.cursor_col);
+            refresh();
+            wrefresh(lines);
+            wrefresh(Editor);
+        }
+    }
+
+    BuffResult.action = ACT_NONE_CONTINUE;
+    return BuffResult;
+}</code></pre>
+            </div>
+
+            <h3>memmove() Semantics</h3>
+            <div class="code-block">
+                <pre><code>// Prototype:
+void *memmove(void *dest, const void *src, size_t n);
+
+// Unlike memcpy(), memmove() handles overlapping regions correctly
+
+// Example: Delete 'e' from "hello"
+// Before: ['h','e','l','l','o','\0']
+//          0   1   2   3   4   5     indices
+
+// Delete at index 1:
+memmove(buff + 0,     // dest: start of buffer (overwrite 'h')
+        buff + 1,     // src:  start at 'e'
+        5);           // n:    copy "ello\0" (5 bytes)
+
+// Wait, that's wrong. Code says:
+memmove(buff + idx - 1,  // dest: position before cursor
+        buff + idx,      // src:  cursor position
+        len - idx + 1);  // n:   rest of string including NUL
+
+// Correct example with idx=1, len=5:
+memmove(buff + 0,     // dest: overwrite 'h'
+        buff + 1,     // src:  start at 'e'
+        5 - 1 + 1);   // n:    5 bytes
+
+// After: ['e','l','l','o','\0','o']
+//         0   1   2   3   4    5
+
+// But idx was 1 (at 'e'), we want to delete char BEFORE cursor
+// So we're at index 1, want to delete index 0?
+// NO - cursor is AFTER 'e', at the gap before 'l'
+// Delete 'e' (index 1):
+
+// Correct indices with cursor after 'e':
+// cursor_col = 6 (screen), BuffResult.idx = 1 (buffer)
+// buffer: "hello", want "hllo"
+
+memmove(buff + 1 - 1,  // dest: index 0 NO, dest should be index 1
+        buff + 1,      // src:  index 1 ('e')
+        5 - 1 + 1);    // n:    5 bytes
+
+// This copies from 'e' to 'h', wrong direction!
+// Actually working deletion:
+// idx = 2 (cursor after 'e', pointing at 'l')
+// Delete char before cursor (index 1, 'e')
+
+memmove(buff + 2 - 1,  // dest: index 1
+        buff + 2,      // src:  index 2 ('l')
+        5 - 2 + 1);    // n:    4 bytes ("llo\0")
+
+// Result: ['h','l','l','o','\0','o']
+//          0   1   2   3   4    5</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>OFF-BY-ONE:</strong> The memmove logic assumes BuffResult.idx points to character AFTER the one to delete. But the index semantics are inconsistent with the rest of the codebase where idx points to next write position (at the NUL terminator when at end of line).</p>
+            </div>
+
+            <h3>Mid-Line Insertion Algorithm</h3>
+            <div class="code-block">
+                <pre><code>// Insert 'X' at index 2 in "hello"
+// Before: "hello" (indices 0-4, NUL at 5)
+
+char edited_line[editor.line.length + 1];  // Stack allocation, could overflow
+int i = 0;
+
+// Phase 1: Copy prefix
+while (i != BuffResult.idx) {  // i != 2
+    edited_line[i] = editor.line.buff[i];
+    i++;
+}
+// After phase 1: edited_line = "he????", i = 2
+
+// Phase 2: Insert new char
+edited_line[i] = left_char;  // 'X'
+// After phase 2: edited_line = "heX???", i = 2
+
+// Phase 3: Copy suffix
+int j = i;  // j = 2
+i++;        // i = 3
+while (editor.line.buff[j] != '\0') {
+    edited_line[i] = editor.line.buff[j];
+    i++; j++;
+}
+// Loop iteration 1: j=2, i=3, edited_line[3] = 'l', j=3, i=4
+// Loop iteration 2: j=3, i=4, edited_line[4] = 'l', j=4, i=5
+// Loop iteration 3: j=4, i=5, edited_line[5] = 'o', j=5, i=6
+// Loop iteration 4: j=5, buff[5] = '\0', exit
+// After phase 3: edited_line = "heXllo", i = 6
+
+edited_line[i] = '\0';
+// Final: edited_line = "heXllo\0"
+
+// Copy back to main buffer
+memset(editor.line.buff, 0, editor.line.length);
+strcpy(editor.line.buff, edited_line);</code></pre>
+            </div>
+
+            <div class="warning">
+                <p><strong>STACK BUFFER:</strong> edited_line is allocated on stack with size editor.line.length + 1. If line.length = 255, this uses 256 bytes of stack. For larger buffers (after growth), could use several KB of stack. Consider heap allocation for large lines.</p>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>BUFFER OVERFLOW RISK:</strong> If editor.line.buff grows via realloc() during editing, editor.line.length could exceed initial stack allocation of edited_line. The VLA (variable length array) is sized at function entry, not dynamically. If buff grows to 1000 bytes then user presses LEFT and inserts char, edited_line is only 256 bytes but we try to copy 1000 bytes into it.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>CARRIAGE RETURN PROCESSING</h2>
+            <p class="section-ref">input.c:7-17</p>
+
+            <div class="function-signature">Action handle_carriage_return(WINDOW *lines, WINDOW *Editor)</div>
+
+            <h3>Implementation</h3>
+            <div class="code-block">
+                <pre><code>Action handle_carriage_return(WINDOW *lines, WINDOW *Editor) {
+    // Move to next line
+    editor.cursor_row++;
+    editor.cursor_col = 5;  // Reset to text start column
+
+    // Print new line number in line number window
+    mvwprintw(lines, editor.cursor_row, 1, "%d", editor.cursor_row);
+
+    // Clear new line area (overwrite with spaces)
+    mvwhline(Editor, editor.cursor_row, 6, ' ', EDITOR_COLS - 7);
+
+    // Save current line to document, allocate new buffer
+    if (handle_line_buff() == ACT_QUIT) return ACT_QUIT;
+
+    refresh();
+    wrefresh(lines);
+    wrefresh(Editor);
+    return ACT_NONE;
+}</code></pre>
+            </div>
+
+            <h3>mvwhline() Clearing</h3>
+            <div class="code-block">
+                <pre><code>// Prototype:
+int mvwhline(WINDOW *win, int y, int x, chtype ch, int n);
+
+// mvwhline(Editor, editor.cursor_row, 6, ' ', EDITOR_COLS - 7)
+// Draws horizontal line of spaces:
+// - Start at column 6 (after line numbers and margin)
+// - Length: EDITOR_COLS - 7
+//   = (COLS - 4) - 7
+//   = COLS - 11
+
+// Example: 80 column terminal
+// EDITOR_COLS = 76
+// Line length = 76 - 7 = 69
+// Clears columns 6-74 (69 spaces)
+
+// Why column 6, not 5?
+// Column 5 is first text column
+// Column 6 leaves one space?
+// Actually, this looks like off-by-one
+// Should be: mvwhline(Editor, row, 5, ' ', EDITOR_COLS - 6)</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>INCOMPLETE CLEAR:</strong> The line clearing starts at column 6 instead of 5, leaving one character of previous line visible. Length is also 1 short (COLS-7 instead of COLS-6). Net effect: first and last character of previous line may remain on screen.</p>
+            </div>
+
+            <h3>Debug Logging</h3>
+            <p class="section-ref">modes.c:109-111</p>
+            <div class="code-block">
+                <pre><code>// Before calling handle_carriage_return:
+FILE *log = fopen("debug.log", "w");  // Truncate mode
+fprintf(log, "%s\n", editor.line.buff);
+fclose(log);
+
+// Issues:
+// 1. Opens in "w" mode (write/truncate), not append
+//    Each ENTER overwrites previous log entry
+//    Only last line before save is logged
+// 2. File opened/closed on every ENTER (expensive)
+// 3. No error checking on fopen()
+// 4. debug.log in current working directory
+//    Pollutes project root</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>COORDINATE MAPPING</h2>
+
+            <h3>Screen Space to Buffer Index</h3>
+            <div class="code-block">
+                <pre><code>// Mapping function:
+buffer_index = cursor_col - 5
+
+// Valid range:
+// cursor_col ∈ [5, EDITOR_COLS-1]
+// buffer_index ∈ [0, EDITOR_COLS-6]
+
+// Example: 80 column terminal
+// EDITOR_COLS = 76
+// cursor_col max = 75
+// buffer_index max = 70
+
+// But buffer can be longer than screen!
+// If buffer has 500 chars, only first 70 visible
+// Chars at index 71-499 are in buffer but off-screen</code></pre>
+            </div>
+
+            <h3>Multi-Byte Character Handling</h3>
+            <div class="code-block">
+                <pre><code>// UTF-8 character "€" (Euro sign):
+// Bytes: 0xE2 0x82 0xAC (3 bytes)
+
+// If user types € at column 5:
+// mvwprintw(Editor, row, 5, "%c", 0xE2)
+// Only prints first byte (garbage)
+
+// Correct UTF-8 handling requires:
+// 1. Read full multibyte sequence from getch()
+//    (or use wide character functions)
+// 2. Use mvwaddstr() with UTF-8 string
+// 3. Track both byte offsets and character positions
+
+// Current implementation breaks on non-ASCII input</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>NO UTF-8 SUPPORT:</strong> Code assumes 1 byte = 1 character. Multi-byte UTF-8 sequences will display incorrectly and cause buffer/cursor desynchronization.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>WINDOW REFRESH SEMANTICS</h2>
+
+            <h3>Three-Level Buffering</h3>
+            <div class="code-block">
+                <pre><code>// Level 1: WINDOW internal buffer
+mvwprintw(Editor, ...);  // Writes to Editor's buffer
+// Physical screen unchanged
+
+// Level 2: Virtual screen (stdscr)
+refresh();  // Copies stdscr buffer to virtual screen
+// Physical screen unchanged
+
+// Level 3: Physical terminal
+wrefresh(Editor);  // Computes diff, sends escape codes to terminal
+// Physical screen updated
+
+// Optimization: ncurses compares old vs new virtual screen
+// Only sends escape sequences for changed cells</code></pre>
+            </div>
+
+            <h3>Refresh Order</h3>
+            <div class="code-block">
+                <pre><code>// Typical sequence in Notium:
+refresh();         // Update stdscr
+wrefresh(lines);   // Update line numbers window
+wrefresh(Editor);  // Update editor window
+
+// Order matters for overlapping windows:
+// Later wrefresh() calls can overwrite earlier ones
+// if windows overlap
+
+// Notium windows:
+// - stdscr: full screen (background)
+// - Editor: (1,1) to (EDITOR_ROWS, EDITOR_COLS)
+// - lines: derived window inside Editor
+//          (0,2) to (EDITOR_ROWS, 4) relative to Editor
+// - footer: (EDITOR_ROWS+1, 1) to (LINES-1, COLS-2)
+
+// No overlaps, so order doesn't affect correctness
+// But stdscr first is convention</code></pre>
+            </div>
+
+            <h3>Performance Considerations</h3>
+            <div class="code-block">
+                <pre><code>// Current: refresh 3 windows on every keystroke
+// Operations per keypress:
+// 1. getch() - blocks, no cost
+// 2. mvwprintw() - O(1), just buffer write
+// 3. refresh() - O(LINES × COLS) comparison
+// 4. wrefresh(lines) - O(4 × EDITOR_ROWS)
+// 5. wrefresh(Editor) - O(EDITOR_COLS × EDITOR_ROWS)
+
+// For 80×24 terminal:
+// refresh(): compare 1920 cells
+// wrefresh(lines): ~88 cells
+// wrefresh(Editor): ~1600 cells
+// Total: ~3600 cell comparisons per keystroke
+
+// Optimization opportunity:
+// Only refresh windows that changed
+// Most keystrokes don't change line numbers window</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>SPECIAL KEY HANDLING GAPS</h2>
+
+            <h3>Unhandled Keys</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Key</th>
+                        <th>Code</th>
+                        <th>Behavior</th>
+                        <th>Expected</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>KEY_UP</td>
+                        <td>259</td>
+                        <td>Falls through to handle_character_input(), printed as garbage</td>
+                        <td>Move cursor up one line</td>
+                    </tr>
+                    <tr>
+                        <td>KEY_DOWN</td>
+                        <td>258</td>
+                        <td>Same as KEY_UP</td>
+                        <td>Move cursor down one line</td>
+                    </tr>
+                    <tr>
+                        <td>KEY_HOME</td>
+                        <td>262</td>
+                        <td>Printed as garbage</td>
+                        <td>Move cursor to line start</td>
+                    </tr>
+                    <tr>
+                        <td>KEY_END</td>
+                        <td>360</td>
+                        <td>Printed as garbage</td>
+                        <td>Move cursor to line end</td>
+                    </tr>
+                    <tr>
+                        <td>KEY_DC</td>
+                        <td>330</td>
+                        <td>Printed as garbage</td>
+                        <td>Delete char at cursor</td>
+                    </tr>
+                    <tr>
+                        <td>Ctrl-C</td>
+                        <td>3</td>
+                        <td>SIGINT (program exit)</td>
+                        <td>May want to catch and confirm</td>
+                    </tr>
+                    <tr>
+                        <td>Ctrl-D</td>
+                        <td>4</td>
+                        <td>Printed as ^D</td>
+                        <td>Often mapped to :q in editors</td>
+                    </tr>
+                    <tr>
+                        <td>Tab</td>
+                        <td>9</td>
+                        <td>Printed as whitespace</td>
+                        <td>Insert tab or spaces</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Ctrl Key Combinations</h3>
+            <div class="code-block">
+                <pre><code>// Ctrl+letter produces ASCII control codes:
+Ctrl-A = 1
+Ctrl-B = 2
+...
+Ctrl-Z = 26
+
+// Most fall through to handle_character_input()
+// Printed as control characters (often invisible or garbage)
+
+// Common editor bindings not implemented:
+// Ctrl-S: save
+// Ctrl-Q: quit
+// Ctrl-F: find
+// Ctrl-H: help (conflicts with backspace on some terminals)</code></pre>
+            </div>
+        </section>
+
+        <footer>
+            <p>Generated: 2026-12-30 | Critical: UTF-8 broken, VLA buffer overflow, coordinate off-by-one</p>
+        </footer>
+    </main>
+</body>
+</html>

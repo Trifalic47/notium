@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notium Technical Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Technical Reference</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html" class="active">Index</a></li>
+            <li><a href="getting-started.html">Build & Run</a></li>
+            <li><a href="architecture.html">System Architecture</a></li>
+            <li><a href="data-structures.html">Data Structures</a></li>
+            <li><a href="modes.html">Mode Implementation</a></li>
+            <li><a href="input-handling.html">Input Processing</a></li>
+            <li><a href="buffer-management.html">Buffer System</a></li>
+            <li><a href="file-operations.html">File I/O</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>NOTIUM TECHNICAL DOCUMENTATION</h1>
+            <p class="subtitle">Modal text editor implementation in C with ncurses</p>
+        </header>
+
+        <div class="toc">
+            <h3>CONTENTS</h3>
+            <ul>
+                <li><a href="#overview">System Overview</a></li>
+                <li><a href="#compilation">Compilation Units</a></li>
+                <li><a href="#globals">Global State</a></li>
+                <li><a href="#memory">Memory Model</a></li>
+                <li><a href="#control-flow">Control Flow</a></li>
+            </ul>
+        </div>
+
+        <section id="overview">
+            <h2>SYSTEM OVERVIEW</h2>
+            <p>Notium is a terminal text editor built on ncurses(3). The implementation follows a traditional imperative model with global state and procedural control flow. The codebase is organized into seven compilation units totaling approximately 650 lines of C code.</p>
+
+            <h3>Project Structure</h3>
+            <div class="code-block">
+                <pre><code>notium/
+├── src/
+│   ├── notium.c     (131 lines) - main(), window management, menu loop
+│   ├── modes.c      (161 lines) - INSERT/NORMAL mode handlers
+│   ├── input.c      (200 lines) - keystroke processing, navigation
+│   ├── buff.c        (31 lines) - line buffer growth
+│   ├── files.c       (20 lines) - file save implementation
+│   ├── win_draw.c    (10 lines) - ncurses initialization
+│   └── utils.c       (11 lines) - global state initialization
+└── include/
+    ├── notium.h      (78 lines) - type definitions, macros
+    ├── modes.h       (39 lines) - mode handler prototypes
+    ├── input.h       (58 lines) - input handler prototypes
+    ├── buff.h         (9 lines) - buffer update prototype
+    ├── files.h       (14 lines) - file operation prototypes
+    └── win_draw.h    (14 lines) - ncurses init prototype</code></pre>
+            </div>
+
+            <h3>Compilation</h3>
+            <div class="code-block">
+                <pre><code>CC=gcc
+CFLAGS=-g -O0 -Wall -Wextra -fsanitize=address -lncurses \
+       -fno-omit-frame-pointer -fsanitize=undefined \
+       -Iinclude -DUSE_NCURSES
+
+# Single compilation command
+gcc $(CFLAGS) -o build/notium \
+    src/notium.c src/utils.c src/win_draw.c \
+    src/input.c src/modes.c src/buff.c src/files.c</code></pre>
+            </div>
+        </section>
+
+        <section id="compilation">
+            <h2>COMPILATION UNITS</h2>
+
+            <h3>notium.c - Entry Point and Window Management</h3>
+            <p>Contains main() and handles window lifecycle. Defines the two primary global variables:</p>
+            <div class="code-block">
+                <pre><code>struct Editor editor;    // current editing state
+struct Document document; // all committed lines</code></pre>
+            </div>
+            <p>Call graph from main():</p>
+            <div class="call-graph">
+                <pre>main()
+ ├─> init()                           [utils.c:3]
+ ├─> ncurses_init()                   [win_draw.c:3]
+ ├─> newwin() × 3                     [ncurses]
+ ├─> getch() [menu loop]              [ncurses]
+ └─> handle_insert_mode()             [modes.c:94]
+     └─> handle_normal_mode()         [modes.c:7]
+         └─> file_save()              [files.c:3]</pre>
+            </div>
+
+            <h3>modes.c - Modal Editing Implementation</h3>
+            <p>Two primary functions:</p>
+            <ul>
+                <li><code>Action handle_normal_mode(WINDOW *footer)</code> - Command parser and dispatcher</li>
+                <li><code>Action handle_insert_mode(WINDOW *footer, WINDOW *lines, WINDOW *Editor)</code> - Character input loop</li>
+            </ul>
+
+            <h3>input.c - Low-Level Input Processing</h3>
+            <p>Handles individual keystroke semantics. Five main handlers:</p>
+            <ul>
+                <li><code>handle_character_input()</code> - printable ASCII</li>
+                <li><code>handle_backspace()</code> - deletion at line end</li>
+                <li><code>handle_KEY_LEFT()</code> - left arrow with navigation sub-loop</li>
+                <li><code>handle_KEY_LEFT_RIGHT()</code> - right arrow within left nav</li>
+                <li><code>handle_carriage_return()</code> - line commit</li>
+            </ul>
+
+            <h3>buff.c - Buffer Growth Logic</h3>
+            <p>Single function: <code>buff_update(int line_idx)</code>. Manages realloc of <code>editor.line.buff</code> when capacity is exceeded.</p>
+
+            <h3>files.c - File Persistence</h3>
+            <p>Single function: <code>file_save(char *path, WINDOW *footer)</code>. Iterates <code>document.lines[]</code> and writes each line.buff via fprintf.</p>
+
+            <h3>win_draw.c - Terminal Setup</h3>
+            <p>Single function: <code>ncurses_init()</code>. Calls initscr(), cbreak(), noecho(), start_color(), keypad().</p>
+
+            <h3>utils.c - State Initialization</h3>
+            <p>Single function: <code>init()</code>. Allocates initial document.lines array (10 × sizeof(struct Line)).</p>
+        </section>
+
+        <section id="globals">
+            <h2>GLOBAL STATE</h2>
+
+            <p>Two global variables hold all editor state. Both are defined in notium.c and declared extern in notium.h.</p>
+
+            <h3>struct Editor editor</h3>
+            <div class="code-block">
+                <pre><code>struct Editor {
+    int cursor_row;      // 1-indexed screen row
+    int cursor_col;      // screen column (5+ for text)
+    Mode mode;           // VISUAL(0), NORMAL(1), INSERT(2)
+    struct Line line;    // working buffer
+};</code></pre>
+            </div>
+
+            <div class="technical-note">
+                <p><strong>IMPORTANT:</strong> editor is zero-initialized at program start. This sets mode to VISUAL (enum value 0), which is never handled. First keypress in notium.c:94-110 sets mode to INSERT or NORMAL.</p>
+            </div>
+
+            <h3>struct Document document</h3>
+            <div class="code-block">
+                <pre><code>struct Document {
+    struct Line *lines;       // dynamic array
+    size_t line_point;        // next insertion index
+    size_t lines_allocated;   // count of valid lines
+    size_t lines_capacity;    // array allocation size
+    size_t length;            // total character count
+};</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>BUG:</strong> line_point and lines_allocated track similar state with inconsistent update logic. See input.c:34-42 for problematic branch.</p>
+            </div>
+
+            <h3>Initialization Sequence</h3>
+            <div class="code-block">
+                <pre><code>// At program load (BSS segment, zeroed)
+editor.cursor_row = 0;
+editor.cursor_col = 0;
+editor.mode = 0;              // VISUAL
+editor.line.buff = NULL;
+editor.line.character = 0;
+editor.line.length = 0;
+
+// During init() [utils.c:3-10]
+document.lines = malloc(sizeof(struct Line) * 10);
+document.lines_capacity = 10;
+document.length = 0;
+document.lines_allocated = 0;
+document.line_point = 0;</code></pre>
+            </div>
+        </section>
+
+        <section id="memory">
+            <h2>MEMORY MODEL</h2>
+
+            <h3>Two-Tier Dynamic Allocation</h3>
+            <p>Memory management uses malloc/realloc at two levels:</p>
+
+            <h4>LEVEL 1: Document Line Array</h4>
+            <div class="code-block">
+                <pre><code>// Initial: 10 slots
+document.lines = malloc(10 * sizeof(struct Line));
+
+// Growth: +10 slots each time
+document.lines_capacity += 10;
+document.lines = realloc(document.lines,
+                        document.lines_capacity * sizeof(struct Line));</code></pre>
+            </div>
+
+            <h4>LEVEL 2: Per-Line Character Buffer</h4>
+            <div class="code-block">
+                <pre><code>// Initial: 255 bytes per line
+editor.line.buff = malloc(255);
+editor.line.length = 255;
+
+// Growth: +64 bytes when full
+editor.line.buff = realloc(editor.line.buff,
+                          editor.line.length + 64);
+editor.line.length += 64;</code></pre>
+            </div>
+
+            <h3>Ownership Transfer Mechanism</h3>
+            <p>When ENTER is pressed, handle_carriage_return() triggers handle_line_buff() which performs:</p>
+            <div class="code-block">
+                <pre><code>// 1. Store pointer in document (shallow copy)
+document.lines[document.line_point] = editor.line;
+
+// 2. Null out editor reference (not strictly necessary)
+// 3. Allocate fresh buffer for editor.line
+free(editor.line.buff);  // frees OLD buffer (now in document)
+editor.line.buff = malloc(255);</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>ISSUE:</strong> Step 2 is missing. After assignment, editor.line.buff and document.lines[n].buff point to same memory. The free() on next line makes this safe, but the intermediate state is incorrect.</p>
+            </div>
+
+            <h3>Memory Regions</h3>
+            <div class="memory-diagram">
+                <pre>HEAP LAYOUT DURING EDITING:
+
+document.lines ──────> [ Line | Line | Line | ... | uninitialized ]
+                         │      │      │
+                         ├──────┼──────┼─────> Individual malloc'd
+                         │      │      │       character buffers
+                         ▼      ▼      ▼
+                       "foo" "bar" "baz"
+
+editor.line.buff ────> "current line being edited"
+                       (separate malloc, not yet in document)
+
+MEMORY OWNERSHIP:
+- document.lines: freed implicitly at exit (not cleaned up)
+- document.lines[i].buff: leaked at exit (acceptable for editor)
+- editor.line.buff: transferred to document on ENTER, then new malloc
+                   leaked if exit without ENTER</pre>
+            </div>
+        </section>
+
+        <section id="control-flow">
+            <h2>CONTROL FLOW</h2>
+
+            <h3>Main Loop Structure</h3>
+            <div class="code-block">
+                <pre><code>// notium.c:58-125
+while ((ch = getch())) {
+    if (ch == '5' || ch == 'q') break;
+
+    if (ch == '2') {  // NEW FILE
+        // Window setup
+        WINDOW *Editor = newwin(...);
+        WINDOW *lines = derwin(...);
+        WINDOW *footer = newwin(...);
+
+        // Mode selection (single key)
+        input = getch();
+        if (input == 'i') editor.mode = INSERT;
+        else editor.mode = INSERT;  // default
+
+        // Enter mode handler
+        if (editor.mode == INSERT) {
+            handle_insert_mode(footer, lines, Editor);
+        }
+    }
+}</code></pre>
+            </div>
+
+            <h3>INSERT Mode Loop</h3>
+            <p class="section-ref">modes.c:94-159</p>
+            <div class="code-block">
+                <pre><code>Action handle_insert_mode(WINDOW *footer, WINDOW *lines,
+                          WINDOW *Editor) {
+    int line_idx = 0;
+    handle_line_buff();  // allocate first buffer
+
+    while ((editor.line.character = getch())) {
+        if (editor.line.character == '\033') {
+            // ESC: temporarily enter NORMAL
+            Action act = handle_normal_mode(footer);
+            if (act == ACT_QUIT) return ACT_QUIT;
+            continue;  // return to INSERT
+        }
+        else if (editor.line.character == '\n') {
+            handle_carriage_return(lines, Editor);
+            line_idx = 0;
+            continue;
+        }
+        else if (/* BACKSPACE keycodes */) {
+            struct BuffUpdateResult res = handle_backspace(Editor, line_idx);
+            line_idx = res.idx;
+            continue;
+        }
+        else if (editor.line.character == KEY_LEFT) {
+            struct BuffUpdateResult res = handle_KEY_LEFT(Editor, lines, line_idx);
+            line_idx = res.idx;
+            if (res.action == ACT_QUIT) return ACT_QUIT;
+        }
+        else {
+            handle_character_input(Editor);
+        }
+
+        // Update buffer for printable chars
+        struct BuffUpdateResult res = buff_update(line_idx);
+        line_idx = res.idx;
+
+        refresh(); wrefresh(lines); wrefresh(Editor);
+    }
+    return ACT_NONE;
+}</code></pre>
+            </div>
+
+            <div class="technical-note">
+                <p><strong>NOTE:</strong> The else clause at line 138 means buff_update() is called for all keys except ESC, ENTER, BACKSPACE, and LEFT. This includes RIGHT (not fully handled), UP/DOWN (not handled), and control characters.</p>
+            </div>
+
+            <h3>NORMAL Mode Parsing</h3>
+            <p class="section-ref">modes.c:7-92</p>
+            <div class="code-block">
+                <pre><code>Action handle_normal_mode(WINDOW *footer_window) {
+    char input[256];
+    memset(input, 0, 256);
+
+    int first_char = getch();
+
+    if (first_char == ':') {
+        // Command mode: read until ENTER
+        mvwprintw(footer_window, 1, 1, ":");
+        int index = 0;
+
+        while (1) {
+            int c = getch();
+            if (c == '\n') {
+                input[index-1] = '\0';
+                break;
+            }
+            // Handle backspace, accumulate chars
+            input[index-1] = c;
+            index++;
+        }
+
+        // Parse command
+        if (strcmp(input, "q") == 0) {
+            endwin();
+            return ACT_QUIT;
+        }
+        else if (strcmp(input, "wq") == 0) {
+            // TODO: should save first
+            endwin();
+            return ACT_QUIT;
+        }
+        else if (input[0] == 'w' && input[1] == ' ') {
+            // Extract filename, skip multiple spaces
+            char filename[256];
+            int i = 2, j = 0;
+            while (input[i] != '\0') {
+                if (input[i-1] == ' ' && input[i] == ' ') {
+                    i++; continue;
+                }
+                filename[j++] = input[i++];
+            }
+
+            if (file_save(filename, footer_window) == ACT_QUIT)
+                return ACT_QUIT;
+            else {
+                editor.mode = NORMAL;
+                return ACT_SAVE;
+            }
+        }
+    }
+    else if (first_char == 'i') {
+        editor.mode = INSERT;
+        return ACT_NONE;
+    }
+    else {
+        // Invalid: show error but switch to INSERT anyway
+        mvwprintw(footer_window, 1, 1,
+                  "Invalid Key. Switching back to normal mode :)");
+        editor.mode = INSERT;
+        return ACT_NONE;
+    }
+}</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>BUG:</strong> :wq does not save. It calls endwin() and returns ACT_QUIT immediately without invoking file_save().</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>BUILD CONFIGURATION</h2>
+
+            <h3>Sanitizers</h3>
+            <p>AddressSanitizer and UndefinedBehaviorSanitizer are enabled:</p>
+            <div class="code-block">
+                <pre><code>-fsanitize=address           # heap buffer overflow, use-after-free
+-fsanitize=undefined         # integer overflow, null deref, etc
+-fno-omit-frame-pointer      # better stack traces</code></pre>
+            </div>
+
+            <h3>Debug Symbols</h3>
+            <div class="code-block">
+                <pre><code>-g           # DWARF debug info
+-O0          # no optimization (precise debugging)</code></pre>
+            </div>
+
+            <h3>Warnings</h3>
+            <div class="code-block">
+                <pre><code>-Wall        # common warnings
+-Wextra      # additional warnings</code></pre>
+            </div>
+        </section>
+
+        <footer>
+            <p>Generated: 2026-12-30 | Notium version: feature/ansi-parsing branch</p>
+        </footer>
+    </main>
+</body>
+</html>

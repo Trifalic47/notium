@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mode System - Notium Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Documentation</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="getting-started.html">Getting Started</a></li>
+            <li><a href="architecture.html">Architecture</a></li>
+            <li><a href="data-structures.html">Data Structures</a></li>
+            <li><a href="modes.html" class="active">Mode System</a></li>
+            <li><a href="input-handling.html">Input Handling</a></li>
+            <li><a href="buffer-management.html">Buffer Management</a></li>
+            <li><a href="file-operations.html">File Operations</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>Mode System</h1>
+            <p class="subtitle">Understanding modal editing in Notium</p>
+        </header>
+
+        <section>
+            <h2>Modal Editing Concept</h2>
+            <p>In traditional editors, pressing 'i' inserts the letter 'i'. In modal editors, the same keystroke can mean different things:</p>
+            <ul>
+                <li><strong>INSERT mode:</strong> 'i' → insert the letter 'i'</li>
+                <li><strong>NORMAL mode:</strong> 'i' → switch to INSERT mode</li>
+                <li><strong>VISUAL mode:</strong> 'i' → start inserting at selection</li>
+            </ul>
+            <p>This separation allows powerful command shortcuts without modifier keys (Ctrl, Alt).</p>
+        </section>
+
+        <section>
+            <h2>Mode Enumeration</h2>
+            <div class="code-block">
+                <pre><code>typedef enum {
+    VISUAL,    // 0 - Selection mode (not implemented)
+    NORMAL,    // 1 - Command mode
+    INSERT     // 2 - Text insertion mode
+} Mode;</code></pre>
+            </div>
+            <p>The mode is stored in <code>editor.mode</code> and checked by the input loop to determine how to interpret keys.</p>
+        </section>
+
+        <section>
+            <h2>Mode Transitions</h2>
+            <div class="diagram">
+                <pre>                    ┌─────────────┐
+                    │   VISUAL    │ (unused)
+                    │  (startup)  │
+                    └──────┬──────┘
+                           │
+                           │ user presses key
+                           │
+                    ┌──────▼──────┐
+              ┌────▶│   INSERT    │◀────┐
+              │     │             │     │
+              │     └──────┬──────┘     │
+              │            │            │
+              │       ESC  │            │
+              │            │            │ 'i'
+              │     ┌──────▼──────┐     │
+              │     │   NORMAL    │─────┘
+              │     │             │
+              │     └──────┬──────┘
+              │            │
+              │      :q :wq│
+              │            │
+              │     ┌──────▼──────┐
+              └─────┤    EXIT     │
+                    │  endwin()   │
+                    └─────────────┘</pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>INSERT Mode</h2>
+            <p>The primary text entry mode. All printable characters are inserted into the buffer at the cursor position.</p>
+
+            <h3>Entry</h3>
+            <ul>
+                <li>Press 'i' in NORMAL mode</li>
+                <li>Just start typing (default from menu)</li>
+                <li>Any key when first entering the editor</li>
+            </ul>
+
+            <h3>Supported Keys</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Key</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Printable characters</td>
+                        <td>Insert at cursor, advance cursor</td>
+                    </tr>
+                    <tr>
+                        <td>ENTER</td>
+                        <td>Move to next line, commit current line to document</td>
+                    </tr>
+                    <tr>
+                        <td>BACKSPACE</td>
+                        <td>Delete character before cursor</td>
+                    </tr>
+                    <tr>
+                        <td>LEFT ARROW</td>
+                        <td>Move cursor left (enters sub-loop for continued navigation)</td>
+                    </tr>
+                    <tr>
+                        <td>RIGHT ARROW</td>
+                        <td>Placeholder (not fully implemented)</td>
+                    </tr>
+                    <tr>
+                        <td>ESC</td>
+                        <td>Switch to NORMAL mode</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Character Insertion Flow</h3>
+            <ol>
+                <li>User types 'A' → <code>getch()</code> returns 65 (ASCII 'A')</li>
+                <li><code>handle_character_input()</code> called
+                    <ul>
+                        <li><code>mvwprintw(Editor, cursor_row, cursor_col, "A")</code></li>
+                        <li><code>cursor_col++</code></li>
+                    </ul>
+                </li>
+                <li><code>buff_update()</code> called
+                    <ul>
+                        <li><code>editor.line.buff[line_idx] = 'A'</code></li>
+                        <li><code>line_idx++</code></li>
+                        <li><code>editor.line.buff[line_idx] = '\0'</code></li>
+                        <li><code>document.length++</code></li>
+                    </ul>
+                </li>
+                <li>Screen refreshed → User sees 'A' on screen</li>
+            </ol>
+
+            <h3>Line Completion</h3>
+            <p>When ENTER is pressed:</p>
+            <div class="code-block">
+                <pre><code>Action handle_carriage_return(WINDOW *lines, WINDOW *Editor) {
+    editor.cursor_row++;           // Move down
+    editor.cursor_col = 5;         // Reset to start of text area
+
+    // Display new line number
+    mvwprintw(lines, editor.cursor_row, 1, "%d", editor.cursor_row);
+
+    // Clear the new line
+    mvwhline(Editor, editor.cursor_row, 6, ' ', EDITOR_COLS-7);
+
+    // Commit current line to document, allocate new buffer
+    if (handle_line_buff() == ACT_QUIT) return ACT_QUIT;
+
+    // Refresh all windows
+    refresh();
+    wrefresh(lines);
+    wrefresh(Editor);
+
+    return ACT_NONE;
+}</code></pre>
+            </div>
+            <p>The old <code>editor.line</code> is copied into <code>document.lines[]</code>, then a fresh buffer is allocated for the new line.</p>
+        </section>
+
+        <section>
+            <h2>NORMAL Mode</h2>
+            <p>Command processing mode. Keys are interpreted as commands rather than literal text.</p>
+
+            <h3>Entry</h3>
+            <p>Press <strong>ESC</strong> while in INSERT mode.</p>
+
+            <h3>Supported Commands</h3>
+
+            <h4>Colon Commands</h4>
+            <p>Commands start with <code>:</code> and appear in the footer:</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Command</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>:q</code></td>
+                        <td>Quit without saving</td>
+                    </tr>
+                    <tr>
+                        <td><code>:wq</code></td>
+                        <td>Save and quit</td>
+                    </tr>
+                    <tr>
+                        <td><code>:w filename</code></td>
+                        <td>Save to specified file</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h4>Single-Key Commands</h4>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Key</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>i</code></td>
+                        <td>Enter INSERT mode</td>
+                    </tr>
+                    <tr>
+                        <td>Other</td>
+                        <td>Show error message, return to INSERT mode</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Command Entry Process</h3>
+            <ol>
+                <li>User presses ESC in INSERT mode → <code>handle_normal_mode()</code> called</li>
+                <li>User presses ':' → Footer shows ':' → Enter command reading loop</li>
+                <li>User types "w file.txt" → Characters echoed in footer → Input buffer accumulates: "w file.txt"</li>
+                <li>User presses ENTER → Parse command: <code>input[0]='w'</code>, <code>input[1]=' '</code></li>
+                <li>Extract filename: "file.txt" → Call <code>file_save("file.txt", footer_window)</code></li>
+                <li><code>file_save()</code> completes → Footer shows "Wrote N bytes" → Return <code>ACT_SAVE</code></li>
+                <li><code>handle_insert_mode()</code> receives <code>ACT_SAVE</code> → Continues editing</li>
+            </ol>
+
+            <h3>Error Handling</h3>
+            <p>Invalid commands or unrecognized keys result in:</p>
+            <ul>
+                <li>Error message in footer</li>
+                <li>Mode set back to INSERT</li>
+                <li>Editing continues</li>
+            </ul>
+            <p>This is intentional: an invalid key shouldn't lock the user in NORMAL mode.</p>
+        </section>
+
+        <section>
+            <h2>VISUAL Mode</h2>
+            <div class="warning-box">
+                <p><strong>Status:</strong> Not implemented</p>
+            </div>
+            <p>VISUAL mode is planned for text selection and manipulation:</p>
+            <ul>
+                <li>Select text by movement</li>
+                <li>Apply operations to selections (delete, copy, etc.)</li>
+                <li>Multiple cursor support (potential future feature)</li>
+            </ul>
+            <p>Currently, <code>VISUAL</code> exists in the enum (value 0) but has no handler. The editor starts with <code>mode = VISUAL</code> due to zero-initialization, but immediately switches when a key is pressed.</p>
+        </section>
+
+        <section>
+            <h2>Mode State Management</h2>
+
+            <h3>Storage</h3>
+            <p>The current mode is stored in the global <code>editor</code> struct:</p>
+            <div class="code-block">
+                <pre><code>extern struct Editor editor;
+
+// Check mode
+if (editor.mode == INSERT) { ... }
+
+// Change mode
+editor.mode = NORMAL;</code></pre>
+            </div>
+
+            <h3>Mode vs. Action</h3>
+            <div class="info-box">
+                <p><strong>Important distinction:</strong></p>
+                <ul>
+                    <li><code>Mode</code> is a state: "What mode am I in?"</li>
+                    <li><code>Action</code> is a return code: "What should the caller do?"</li>
+                </ul>
+            </div>
+
+            <div class="code-block">
+                <pre><code>// BAD: Don't confuse them
+editor.mode = ACT_QUIT;  // WRONG! Types don't match
+
+// GOOD: Separate concerns
+Action result = handle_normal_mode(footer);
+if (result == ACT_QUIT) return ACT_QUIT;
+// editor.mode was already set by handle_normal_mode()</code></pre>
+            </div>
+
+            <div class="warning-box">
+                <p><code>ACT_QUIT</code> is 1, and so is <code>NORMAL</code>. Storing the return value would turn a quit into normal mode.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>Mode Indicators</h2>
+            <p>Currently, Notium doesn't display the current mode on screen. Users must remember which mode they're in based on their last action:</p>
+            <ul>
+                <li>Typed a printable character → INSERT</li>
+                <li>Pressed ESC → NORMAL</li>
+                <li>Pressed 'i' after ESC → INSERT</li>
+            </ul>
+
+            <h3>Future Enhancement</h3>
+            <p>A mode indicator in the footer would improve usability:</p>
+            <div class="code-block">
+                <pre><code>┌────────────────────────────────────────┐
+│ -- INSERT --                           │  ← Footer with mode
+└────────────────────────────────────────┘</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>Best Practices</h2>
+
+            <h3>For Users</h3>
+            <ul>
+                <li><strong>Know your mode:</strong> After ESC, you're in NORMAL. After 'i' or typing, you're in INSERT</li>
+                <li><strong>Use NORMAL for commands:</strong> Don't try to type <code>:w</code> in INSERT mode</li>
+                <li><strong>ESC is your escape:</strong> When in doubt, press ESC to get to NORMAL mode</li>
+            </ul>
+
+            <h3>For Developers</h3>
+            <ul>
+                <li><strong>Always set mode explicitly:</strong> Don't rely on zero-initialization</li>
+                <li><strong>Return Action, don't store it:</strong> Mode handlers return <code>Action</code>, but set <code>editor.mode</code> separately</li>
+                <li><strong>Check Action before continuing:</strong> An <code>ACT_QUIT</code> means stop everything and clean up</li>
+                <li><strong>Mode changes are global:</strong> Setting <code>editor.mode</code> affects all future input</li>
+            </ul>
+        </section>
+
+        <footer>
+            <p>Last updated: December 30, 2026</p>
+        </footer>
+    </main>
+</body>
+</html>

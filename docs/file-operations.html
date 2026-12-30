@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>File Operations - Notium Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Documentation</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="getting-started.html">Getting Started</a></li>
+            <li><a href="architecture.html">Architecture</a></li>
+            <li><a href="data-structures.html">Data Structures</a></li>
+            <li><a href="modes.html">Mode System</a></li>
+            <li><a href="input-handling.html">Input Handling</a></li>
+            <li><a href="buffer-management.html">Buffer Management</a></li>
+            <li><a href="file-operations.html" class="active">File Operations</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>File Operations</h1>
+            <p class="subtitle">Reading from and writing to disk</p>
+        </header>
+
+        <section>
+            <h2>Overview</h2>
+            <p>File operations in Notium are handled by the <code>files.c</code> module. Currently, only file saving is implemented. File opening and reading are planned features.</p>
+        </section>
+
+        <section>
+            <h2>Saving Files</h2>
+            <p>Files are saved using the <code>:w filename</code> command in NORMAL mode.</p>
+
+            <h3>Implementation</h3>
+            <div class="code-block">
+                <pre><code>Action file_save(char *path, WINDOW *footer) {
+    FILE *file = fopen(path, "a");
+    if (file == NULL) {
+        perror("Unable to create file\n");
+        return ACT_QUIT;
+    }
+
+    size_t line_idx = 0;
+    while (line_idx <= document.lines_allocated ||
+           line_idx <= document.line_point) {
+        fprintf(file, "%s\n", document.lines[line_idx].buff);
+        mvwprintw(footer, 1, 1, "Wrote %ld bytes\n", document.length);
+        refresh();
+        wrefresh(footer);
+        line_idx++;
+    }
+
+    fclose(file);
+    return ACT_NONE;
+}</code></pre>
+            </div>
+
+            <h3>Save Process</h3>
+            <ol>
+                <li>Open file in append mode (<code>"a"</code>)</li>
+                <li>Iterate through all lines in the document</li>
+                <li>Write each line followed by a newline</li>
+                <li>Display byte count in footer</li>
+                <li>Close file</li>
+                <li>Return success status</li>
+            </ol>
+
+            <div class="warning-box">
+                <h3>Known Issues</h3>
+                <p><strong>Append mode:</strong> The file is opened with <code>"a"</code> (append) instead of <code>"w"</code> (write). This means subsequent saves will add content to the end of the file rather than overwriting it.</p>
+                <p><strong>Byte count:</strong> Reports <code>document.length</code> which is a character count, not actual bytes written. For ASCII text these are equal, but multi-byte UTF-8 characters will show incorrect counts.</p>
+                <p><strong>Loop condition:</strong> The <code>while</code> condition uses <code>||</code> which may cause reading beyond allocated lines.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>Command Parsing</h2>
+            <p>The save command is parsed in <code>modes.c:handle_normal_mode()</code>:</p>
+
+            <div class="code-block">
+                <pre><code>if (input[0] == 'w' && input[1] == ' ') {
+    char filename[256];
+    int i = 2;
+    int j = 0;
+
+    // Skip leading spaces
+    while (input[i] != '\0') {
+        if (input[i-1] == ' ' && input[i] == ' ') {
+            i++;
+            continue;
+        } else {
+            filename[j] = input[i];
+            i++;
+            j++;
+        }
+    }
+
+    if (file_save(filename, footer_window) == ACT_QUIT) {
+        return ACT_QUIT;
+    } else {
+        editor.mode = NORMAL;
+        return ACT_SAVE;
+    }
+}</code></pre>
+            </div>
+
+            <h3>Command Format</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Command</th>
+                        <th>Action</th>
+                        <th>Example</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>:w filename</code></td>
+                        <td>Save to specified file</td>
+                        <td><code>:w test.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>:wq</code></td>
+                        <td>Save and quit (not fully implemented)</td>
+                        <td><code>:wq</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>:q</code></td>
+                        <td>Quit without saving</td>
+                        <td><code>:q</code></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Filename Extraction</h3>
+            <p>The parser:</p>
+            <ul>
+                <li>Skips the initial "w " prefix</li>
+                <li>Removes multiple consecutive spaces</li>
+                <li>Copies remaining characters to <code>filename</code></li>
+                <li>Supports filenames with paths: <code>:w ../test.txt</code></li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>File Format</h2>
+            <p>Notium saves files as plain text with Unix-style line endings:</p>
+
+            <div class="code-block">
+                <pre><code>Line 1 content\n
+Line 2 content\n
+Line 3 content\n</code></pre>
+            </div>
+
+            <h3>Encoding</h3>
+            <ul>
+                <li>Files are saved in the system's default encoding</li>
+                <li>No BOM (Byte Order Mark) is added</li>
+                <li>Newlines are always <code>\n</code> (LF), not <code>\r\n</code> (CRLF)</li>
+            </ul>
+
+            <h3>Line Ending Behavior</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Scenario</th>
+                        <th>Saved Output</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Type "Hello" and press ENTER</td>
+                        <td><code>Hello\n</code></td>
+                    </tr>
+                    <tr>
+                        <td>Type "Hello" without ENTER</td>
+                        <td><code>Hello\n</code> (newline added)</td>
+                    </tr>
+                    <tr>
+                        <td>Empty line (just ENTER)</td>
+                        <td><code>\n</code></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <p>Every line in the saved file ends with <code>\n</code>, including the last line.</p>
+        </section>
+
+        <section>
+            <h2>File Opening (Not Implemented)</h2>
+            <p>The main menu includes an "OPEN FILE" option, but this feature is not yet implemented.</p>
+
+            <h3>Planned Functionality</h3>
+            <div class="code-block">
+                <pre><code>// Proposed implementation
+Action file_open(char *path, WINDOW *Editor, WINDOW *lines) {
+    FILE *file = fopen(path, "r");
+    if (file == NULL) {
+        perror("Unable to open file");
+        return ACT_QUIT;
+    }
+
+    char line_buffer[1024];
+    int row = 1;
+
+    while (fgets(line_buffer, sizeof(line_buffer), file)) {
+        // Remove trailing newline
+        line_buffer[strcspn(line_buffer, "\n")] = '\0';
+
+        // Store in document
+        // ... allocation and copying ...
+
+        // Display on screen
+        mvwprintw(Editor, row, 5, "%s", line_buffer);
+        mvwprintw(lines, row, 1, "%d", row);
+        row++;
+    }
+
+    fclose(file);
+    return ACT_NONE;
+}</code></pre>
+            </div>
+
+            <h3>Challenges</h3>
+            <ul>
+                <li>Need to allocate document lines dynamically as file is read</li>
+                <li>Handle files larger than screen height (scrolling)</li>
+                <li>Handle very long lines that exceed initial buffer size</li>
+                <li>Preserve cursor position and editing state</li>
+                <li>Handle different line ending formats (CRLF vs LF)</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Error Handling</h2>
+
+            <h3>File Open Errors</h3>
+            <p>Common errors when opening files:</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Error</th>
+                        <th>Cause</th>
+                        <th>errno</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>ENOENT</td>
+                        <td>File doesn't exist</td>
+                        <td>2</td>
+                    </tr>
+                    <tr>
+                        <td>EACCES</td>
+                        <td>Permission denied</td>
+                        <td>13</td>
+                    </tr>
+                    <tr>
+                        <td>EISDIR</td>
+                        <td>Path is a directory</td>
+                        <td>21</td>
+                    </tr>
+                    <tr>
+                        <td>ENOMEM</td>
+                        <td>Out of memory</td>
+                        <td>12</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>Current Error Reporting</h3>
+            <div class="code-block">
+                <pre><code>if (file == NULL) {
+    perror("Unable to create file\n");
+    return ACT_QUIT;
+}</code></pre>
+            </div>
+
+            <p>The <code>perror()</code> call prints to stderr, which may not be visible in the ncurses environment. A better approach would display errors in the footer window:</p>
+
+            <div class="code-block">
+                <pre><code>if (file == NULL) {
+    mvwprintw(footer, 1, 1, "Error: %s", strerror(errno));
+    wrefresh(footer);
+    return ACT_QUIT;
+}</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>File Permissions</h2>
+            <p>Files created by Notium use default permissions based on the system's umask:</p>
+
+            <div class="code-block">
+                <pre><code>// Current: uses default permissions
+FILE *file = fopen(path, "a");
+
+// Alternative: explicit permissions with open()
+int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+FILE *file = fdopen(fd, "w");</code></pre>
+            </div>
+
+            <h3>Default Permissions</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>umask</th>
+                        <th>File Mode</th>
+                        <th>Permissions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>0022</td>
+                        <td>0644</td>
+                        <td>rw-r--r--</td>
+                    </tr>
+                    <tr>
+                        <td>0002</td>
+                        <td>0664</td>
+                        <td>rw-rw-r--</td>
+                    </tr>
+                    <tr>
+                        <td>0077</td>
+                        <td>0600</td>
+                        <td>rw-------</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Improvements and Future Features</h2>
+
+            <h3>Short Term</h3>
+            <ul>
+                <li>Fix append mode issue (use <code>"w"</code> instead of <code>"a"</code>)</li>
+                <li>Correct byte count reporting</li>
+                <li>Display errors in footer instead of stderr</li>
+                <li>Fix loop condition to avoid reading beyond allocated lines</li>
+            </ul>
+
+            <h3>Medium Term</h3>
+            <ul>
+                <li>Implement file opening</li>
+                <li>Add file path tracking (remember current filename)</li>
+                <li>Implement <code>:w</code> without filename (save to current file)</li>
+                <li>Add "modified" flag to track unsaved changes</li>
+                <li>Warn before quitting with unsaved changes</li>
+            </ul>
+
+            <h3>Long Term</h3>
+            <ul>
+                <li>Auto-save functionality</li>
+                <li>Backup file creation (.bak files)</li>
+                <li>Support for different encodings (UTF-8, Latin-1, etc.)</li>
+                <li>Line ending conversion (LF ↔ CRLF)</li>
+                <li>Large file handling (lazy loading)</li>
+                <li>File locking to prevent concurrent edits</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>File Save Flow</h2>
+            <div class="diagram">
+                <pre>User presses ESC → NORMAL mode
+       │
+       ▼
+User types ":w test.txt"
+       │
+       ▼
+handle_normal_mode() parses command
+       │
+       ├─> Extract "w"
+       ├─> Extract filename "test.txt"
+       └─> Call file_save()
+              │
+              ▼
+         Open file
+              │
+              ├─> Success
+              │   │
+              │   ▼
+              │   Loop through document.lines[]
+              │   │
+              │   ├─> fprintf(line.buff)
+              │   ├─> fprintf("\n")
+              │   └─> Update footer display
+              │   │
+              │   ▼
+              │   Close file
+              │   │
+              │   ▼
+              │   Return ACT_SAVE
+              │
+              └─> Failure
+                  │
+                  ▼
+                  perror()
+                  │
+                  ▼
+                  Return ACT_QUIT</pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>Best Practices</h2>
+
+            <h3>For Users</h3>
+            <ul>
+                <li>Use absolute or relative paths: <code>:w /tmp/test.txt</code> or <code>:w ../test.txt</code></li>
+                <li>Remember files are currently appended to, not overwritten</li>
+                <li>Check the footer for byte count confirmation</li>
+                <li>Use <code>:wq</code> to save and exit in one command</li>
+            </ul>
+
+            <h3>For Developers</h3>
+            <ul>
+                <li>Always check <code>fopen()</code> return value</li>
+                <li>Use <code>fclose()</code> to flush buffers and release resources</li>
+                <li>Display errors to the user in the UI, not just stderr</li>
+                <li>Consider using <code>fsync()</code> for critical data</li>
+                <li>Test with various filename edge cases (spaces, special characters)</li>
+            </ul>
+        </section>
+
+        <footer>
+            <p>Last updated: December 30, 2026</p>
+        </footer>
+    </main>
+</body>
+</html>

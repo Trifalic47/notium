@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Structures - Notium Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Technical Reference</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html">Index</a></li>
+            <li><a href="getting-started.html">Build & Run</a></li>
+            <li><a href="architecture.html">System Architecture</a></li>
+            <li><a href="data-structures.html" class="active">Data Structures</a></li>
+            <li><a href="modes.html">Mode Implementation</a></li>
+            <li><a href="input-handling.html">Input Processing</a></li>
+            <li><a href="buffer-management.html">Buffer System</a></li>
+            <li><a href="file-operations.html">File I/O</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>DATA STRUCTURES</h1>
+            <p class="subtitle">Type definitions, memory layout, and invariants | Branch: feature/ansi-parsing</p>
+        </header>
+
+        <section>
+            <h2>TYPE SYSTEM</h2>
+            <p>All types are defined in notium.h (include/notium.h). The editor uses four primary aggregate types and two enumerations.</p>
+
+            <h3>Enumeration: Action</h3>
+            <p class="section-ref">notium.h:29</p>
+            <div class="code-block">
+                <pre><code>typedef enum {
+    ACT_NONE,            // 0
+    ACT_QUIT,            // 1
+    ACT_SAVE,            // 2
+    ACT_NONE_CONTINUE    // 3
+} Action;</code></pre>
+            </div>
+
+            <div class="technical-note">
+                <p><strong>USAGE:</strong> Functions return Action to signal control flow decisions to caller. ACT_QUIT propagates up the call stack until main() exits. ACT_SAVE indicates file was written but editor should continue.</p>
+            </div>
+
+            <div class="warning">
+                <p><strong>COLLISION:</strong> ACT_QUIT == 1 and NORMAL == 1. Accidentally assigning Action to Mode field would turn quit signal into mode value. Code avoids this by never storing Action enum in editor.mode.</p>
+            </div>
+
+            <h3>Enumeration: Mode</h3>
+            <p class="section-ref">notium.h:38</p>
+            <div class="code-block">
+                <pre><code>typedef enum {
+    VISUAL,    // 0
+    NORMAL,    // 1
+    INSERT     // 2
+} Mode;</code></pre>
+            </div>
+
+            <div class="technical-note">
+                <p><strong>ZERO-INIT:</strong> Global editor struct is zero-initialized, setting mode to VISUAL. No handler exists for VISUAL mode. First key press in notium.c:94-110 changes mode to INSERT or NORMAL before mode dispatch.</p>
+            </div>
+
+            <h3>Structure: Line</h3>
+            <p class="section-ref">notium.h:41-45</p>
+            <div class="code-block">
+                <pre><code>struct Line {
+    char *buff;        // heap-allocated, NUL-terminated
+    int character;     // last getch() return value
+    size_t length;     // allocated bytes (not strlen)
+};</code></pre>
+            </div>
+
+            <h4>FIELD: buff</h4>
+            <p>Pointer to malloc'd character array. Always NUL-terminated at buff[strlen(buff)]. Reallocated via realloc() when full.</p>
+
+            <h4>FIELD: character</h4>
+            <p>Stores most recent getch() return. Type is int (not char) because ncurses special keys (KEY_LEFT = 260, KEY_BACKSPACE = 263) exceed char range.</p>
+
+            <div class="code-block">
+                <pre><code>// Example values:
+'A' → 65
+'\n' → 10
+KEY_LEFT → 260 (requires int storage)</code></pre>
+            </div>
+
+            <h4>FIELD: length</h4>
+            <p>Buffer capacity in bytes, INCLUDING space for NUL terminator. This is NOT strlen(buff).</p>
+
+            <div class="code-block">
+                <pre><code>// Example:
+buff = malloc(255);
+length = 255;
+strcpy(buff, "hello");
+strlen(buff) = 5
+length = 255    // unchanged</code></pre>
+            </div>
+
+            <h3>Structure: Editor</h3>
+            <p class="section-ref">notium.h:48-53</p>
+            <div class="code-block">
+                <pre><code>struct Editor {
+    int cursor_row;      // screen Y (1-indexed)
+    int cursor_col;      // screen X (5+ for text)
+    Mode mode;           // current input mode
+    struct Line line;    // working buffer
+};</code></pre>
+            </div>
+
+            <h4>FIELD: cursor_row</h4>
+            <p>Vertical screen coordinate. 1-indexed. First line is row 1, not row 0.</p>
+
+            <h4>FIELD: cursor_col</h4>
+            <p>Horizontal screen coordinate. Text area starts at column 5. Columns 1-4 reserved for line numbers. Minimum value during editing is 5.</p>
+
+            <div class="memory-diagram">
+                <pre>SCREEN LAYOUT:
+Column: 1 2 3 4 5 6 7 8 9 ...
+        ┌───┬─┬─────────────
+        │ 1 │ │ H e l l o
+        └───┴─┴─────────────
+         line  text area
+         nums  starts here
+               cursor_col = 5 when at 'H'
+               cursor_col = 9 when at 'o'</pre>
+            </div>
+
+            <h4>FIELD: line</h4>
+            <p>Contains struct Line by value (not pointer). This is the "working" line being edited. When ENTER is pressed, this struct is copied to document.lines[] via struct assignment.</p>
+
+            <h3>Structure: BuffUpdateResult</h3>
+            <p class="section-ref">notium.h:56-59</p>
+            <div class="code-block">
+                <pre><code>struct BuffUpdateResult {
+    int idx;          // updated buffer index
+    Action action;    // operation status
+};</code></pre>
+            </div>
+
+            <p>Return type for functions that modify buffer and need to communicate both new index position and success/failure.</p>
+
+            <div class="code-block">
+                <pre><code>// Usage pattern:
+struct BuffUpdateResult res = handle_backspace(Editor, line_idx);
+if (res.action == ACT_QUIT) return ACT_QUIT;
+line_idx = res.idx;  // update caller's index</code></pre>
+            </div>
+
+            <h3>Structure: Document</h3>
+            <p class="section-ref">notium.h:61-67</p>
+            <div class="code-block">
+                <pre><code>struct Document {
+    struct Line *lines;       // dynamic array
+    size_t line_point;        // insertion index
+    size_t lines_allocated;   // count of valid lines
+    size_t lines_capacity;    // array size
+    size_t length;            // total chars
+};</code></pre>
+            </div>
+
+            <h4>FIELD: lines</h4>
+            <p>Pointer to dynamically allocated array of struct Line. Grown via realloc() in increments of 10.</p>
+
+            <div class="code-block">
+                <pre><code>// Initial allocation (utils.c:5)
+document.lines = malloc(sizeof(struct Line) * 10);
+
+// Growth (input.c:48) - BUG: passes wrong size
+struct Line *tmp = realloc(document.lines, new_cap * sizeof *tmp);
+// Should be: document.lines_capacity * sizeof *tmp</code></pre>
+            </div>
+
+            <h4>FIELD: line_point</h4>
+            <p>Index where next line will be inserted. Incremented after each ENTER.</p>
+
+            <h4>FIELD: lines_allocated</h4>
+            <p>Count of valid Line structs in the array. Should equal line_point in correct implementation.</p>
+
+            <div class="bug-note">
+                <p><strong>BUG:</strong> line_point and lines_allocated are redundant and updated inconsistently. At input.c:35-41, the first line (line_point == 0) doesn't increment line_point, but subsequent lines do. This causes lines_allocated != line_point.</p>
+            </div>
+
+            <h4>FIELD: lines_capacity</h4>
+            <p>Allocated size of lines array. Must grow when lines_allocated reaches lines_capacity.</p>
+
+            <h4>FIELD: length</h4>
+            <p>Running sum of characters across all lines. Incremented in buff_update() (buff.c:13,26) and decremented in handle_backspace() during KEY_LEFT navigation (modes.c:119).</p>
+
+            <div class="warning">
+                <p><strong>INACCURACY:</strong> This counts characters, not bytes. For ASCII text they're equal, but UTF-8 multi-byte sequences make this incorrect. File save (files.c:12) reports this as "bytes written" which is wrong.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>MEMORY LAYOUT</h2>
+
+            <h3>sizeof() Values</h3>
+            <p>On x86_64 Linux with typical alignment:</p>
+            <div class="code-block">
+                <pre><code>sizeof(struct Line)             = 24 bytes
+  char *buff;                      8 bytes (pointer)
+  int character;                   4 bytes
+  size_t length;                   8 bytes
+  (padding)                        4 bytes
+
+sizeof(struct Editor)           = 40 bytes
+  int cursor_row;                  4 bytes
+  int cursor_col;                  4 bytes
+  Mode mode;                       4 bytes (enum = int)
+  struct Line line;               24 bytes
+  (padding)                        4 bytes
+
+sizeof(struct Document)         = 40 bytes
+  struct Line *lines;              8 bytes (pointer)
+  size_t line_point;               8 bytes
+  size_t lines_allocated;          8 bytes
+  size_t lines_capacity;           8 bytes
+  size_t length;                   8 bytes
+
+sizeof(struct BuffUpdateResult) = 8 bytes
+  int idx;                         4 bytes
+  Action action;                   4 bytes</code></pre>
+            </div>
+
+            <h3>Global Variables</h3>
+            <div class="code-block">
+                <pre><code>// Defined in notium.c:6-7
+struct Editor editor;      // 40 bytes in .bss
+struct Document document;  // 40 bytes in .bss
+
+// Total static memory: 80 bytes
+// Located in BSS segment (zero-initialized)</code></pre>
+            </div>
+
+            <h3>Heap Allocation Pattern</h3>
+            <div class="memory-diagram">
+                <pre>TYPICAL HEAP STATE DURING EDITING:
+
+[init() allocates]
+document.lines ────> [Line][Line][Line][Line][Line]
+                     [Line][Line][Line][Line][Line]
+                     (10 slots, 240 bytes)
+
+[handle_line_buff() allocates NEW buffer BEFORE copying]
+                           │
+                           ├────> "first line\0" (255 bytes)
+                           │
+                           ├────> "second line\0" (255 bytes)
+                           │
+                           └────> "third line\0" (255 bytes)
+
+[editor.line.buff]
+editor.line.buff ──> "current input\0" (255 bytes)
+
+TOTAL HEAP: 240 + (3 × 255) + 255 = 1260 bytes for 3 lines + working line</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>MEMORY OWNERSHIP AND LIFETIME</h2>
+
+            <h3>Correct Ownership Pattern (CORRECTED ANALYSIS)</h3>
+            <p class="section-ref">input.c:19-54</p>
+            <div class="code-block">
+                <pre><code>Action handle_line_buff(void) {
+    // Step 1: Free OLD buffer from PREVIOUS line
+    free(editor.line.buff);
+    editor.line.buff = NULL;
+
+    // Step 2: Allocate NEW buffer for NEXT line
+    editor.line.buff = (char*)malloc(255);
+    if (editor.line.buff == NULL) {
+        perror("malloc");
+        return ACT_QUIT;
+    }
+
+    memset(editor.line.buff, 0, 255);
+    editor.line.length = 255;
+
+    // Step 3: Copy struct to document (includes NEW buff pointer)
+    if (document.lines_allocated < document.lines_capacity) {
+        if (document.line_point == 0) {
+            document.lines[0] = editor.line;  // SHALLOW COPY
+        }
+        else {
+            document.lines[document.line_point] = editor.line;
+            document.line_point++;
+            document.lines_allocated++;
+        }
+    }
+    // ...
+    return ACT_NONE;
+}</code></pre>
+            </div>
+
+            <h3>Call Sequence Analysis (CORRECTED)</h3>
+            <div class="code-block">
+                <pre><code>// First call (at editor start, modes.c:96)
+handle_line_buff()
+  free(NULL)                        // no-op
+  editor.line.buff = malloc(255)    // allocate buffer A
+  editor.line.length = 255
+
+// User types "hello" and presses ENTER (modes.c:112)
+handle_carriage_return()
+  calls handle_line_buff()
+
+// Second call
+handle_line_buff()
+  free(editor.line.buff)            // frees buffer A
+  editor.line.buff = malloc(255)    // allocate buffer B
+  editor.line.length = 255
+  document.lines[0] = editor.line   // lines[0].buff → B (NEW buffer!)
+                                    // editor.line.buff → B (aliased)
+
+// ISSUE: Buffer B is now referenced by TWO locations:
+// 1. document.lines[0].buff
+// 2. editor.line.buff
+
+// User types "world" and presses ENTER
+handle_carriage_return()
+  calls handle_line_buff()
+
+// Third call
+handle_line_buff()
+  free(editor.line.buff)            // frees buffer B
+                                    // document.lines[0].buff → B (DANGLING!)
+  editor.line.buff = malloc(255)    // allocate buffer C
+  document.lines[1] = editor.line   // lines[1].buff → C</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>CRITICAL USE-AFTER-FREE:</strong> The sequence above shows the actual bug. When handle_line_buff() is called the SECOND time, it frees editor.line.buff (which is buffer B), but document.lines[0].buff ALSO points to buffer B from the first assignment. After free(), document.lines[0].buff becomes a dangling pointer.</p>
+                <p>When file_save() iterates through document.lines[] and accesses lines[0].buff, it's reading freed memory - undefined behavior. This may appear to work if the heap hasn't reused that memory, but it's fundamentally broken.</p>
+            </div>
+
+            <h3>Visual Timeline</h3>
+            <div class="memory-diagram">
+                <pre>TIME 0: Editor starts
+  editor.line.buff = NULL
+
+TIME 1: handle_line_buff() called (before first input)
+  editor.line.buff ───> [Buffer A: "         "]
+
+TIME 2: User types "hello"
+  editor.line.buff ───> [Buffer A: "hello    "]
+
+TIME 3: User presses ENTER, handle_carriage_return() called
+  3a. handle_line_buff() line 20: free(A)
+      editor.line.buff = NULL
+  3b. handle_line_buff() line 23: malloc(255)
+      editor.line.buff ───> [Buffer B: "         "]
+  3c. handle_line_buff() line 36: document.lines[0] = editor.line
+      document.lines[0].buff ───┐
+                                ├──> [Buffer B: "         "]
+      editor.line.buff ─────────┘
+      ALIASING: Both point to same allocation
+
+TIME 4: User types "world"
+  editor.line.buff ───> [Buffer B: "world    "]
+  document.lines[0].buff ───> [Buffer B: "world    "]  (aliased)
+
+TIME 5: User presses ENTER again
+  5a. handle_line_buff() line 20: free(editor.line.buff)
+      Frees Buffer B
+      editor.line.buff = NULL
+      document.lines[0].buff ───> [FREED MEMORY]  ← DANGLING!
+  5b. handle_line_buff() line 23: malloc(255)
+      editor.line.buff ───> [Buffer C: "         "]
+  5c. handle_line_buff() line 39: document.lines[1] = editor.line
+      document.lines[1].buff ───> [Buffer C: "         "]
+
+FINAL STATE:
+  document.lines[0].buff ───> [freed memory]  ← USE-AFTER-FREE
+  document.lines[1].buff ───> [Buffer C]
+  editor.line.buff ───> [Buffer C]</code></pre>
+            </div>
+
+            <h3>Why It Might Appear To Work</h3>
+            <div class="code-block">
+                <pre><code>// Malloc doesn't zero or scramble freed memory immediately
+// If heap hasn't reused Buffer B's memory:
+// 1. document.lines[0].buff still points to "hello\0"
+// 2. fprintf(file, "%s\n", lines[0].buff) reads old data
+// 3. File contains "hello" as expected
+
+// But this is UNDEFINED BEHAVIOR:
+// - Heap allocator may reuse memory for another malloc()
+// - Security vulnerability: freed memory could contain sensitive data
+// - Different libc implementations behave differently
+// - Optimization levels change behavior (-O0 vs -O2)</code></pre>
+            </div>
+
+            <h3>Correct Fix Options</h3>
+            <div class="code-block">
+                <pre><code>// Option 1: Deep copy buffer (transfer ownership)
+document.lines[n].buff = editor.line.buff;
+document.lines[n].length = editor.line.length;
+document.lines[n].character = editor.line.character;
+editor.line.buff = NULL;  // Clear to prevent double-free
+// Then allocate new buffer for editor
+editor.line.buff = malloc(255);
+
+// Option 2: Allocate new buffer, memcpy content
+document.lines[n].buff = malloc(editor.line.length);
+memcpy(document.lines[n].buff, editor.line.buff, editor.line.length);
+document.lines[n].length = editor.line.length;
+// Keep editor.line.buff for reuse (don't free/realloc)</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>REALLOC() BUGS</h2>
+
+            <h3>Bug 1: Document Growth (HEAP CORRUPTION)</h3>
+            <p class="section-ref">input.c:48</p>
+            <div class="code-block">
+                <pre><code>size_t new_cap = 10;
+document.lines_capacity += new_cap;  // e.g., 10 → 20
+
+struct Line *tmp = realloc(document.lines, new_cap * sizeof *tmp);
+//                                          ^^^^^^^^^^^^^^^^^^^^^^
+//                                          BUG: This is 10 * 24 = 240 bytes
+//                                          Should be: lines_capacity * 24</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>HEAP CORRUPTION:</strong> On first growth, lines_capacity becomes 20, but realloc() is told to allocate only 240 bytes (10 structs). The heap metadata says 240 bytes, but code assumes 480 bytes. Next write to lines[10] or beyond writes past allocated region, corrupting heap structures or other allocations.</p>
+            </div>
+
+            <h3>Bug 2: Realloc Error Handling (MEMORY LEAK)</h3>
+            <p class="section-ref">buff.c:16</p>
+            <div class="code-block">
+                <pre><code>if ((editor.line.buff = (char*)realloc(editor.line.buff,
+                                        editor.line.length+64)) == NULL) {
+    perror("realloc");
+    BuffReturn.action = ACT_QUIT;
+    return BuffReturn;
+}</code></pre>
+            </div>
+
+            <div class="bug-note">
+                <p><strong>MEMORY LEAK:</strong> On realloc() failure, the assignment overwrites editor.line.buff with NULL, losing the old pointer. The old allocation is still on the heap but unreachable. Correct pattern: assign to temporary variable first, check for NULL, then update editor.line.buff.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>MACROS AND CONSTANTS</h2>
+            <p class="section-ref">notium.h:18-19</p>
+
+            <div class="code-block">
+                <pre><code>#define EDITOR_ROWS (int)((LINES*10)/11)
+#define EDITOR_COLS (int)(COLS-4)</code></pre>
+            </div>
+
+            <h3>EDITOR_ROWS</h3>
+            <p>Derives editor height from terminal height. Allocates 10/11 of screen to editor, leaving 1/11 for footer.</p>
+            <div class="code-block">
+                <pre><code>// Example: Terminal 24 lines
+EDITOR_ROWS = (24 * 10) / 11 = 240 / 11 = 21
+// 21 lines for editor, 3 for footer</code></pre>
+            </div>
+
+            <h3>EDITOR_COLS</h3>
+            <p>Reserves 4 columns total for borders and margins.</p>
+
+            <div class="code-block">
+                <pre><code>// Terminal: 80 columns
+EDITOR_COLS = 80 - 4 = 76</code></pre>
+            </div>
+
+            <div class="technical-note">
+                <p><strong>NOTE:</strong> LINES and COLS are ncurses global variables updated by initscr(). Macros are evaluated each time, so terminal resize would update values (if resize handling existed).</p>
+            </div>
+        </section>
+
+        <footer>
+            <p>Generated: 2026-12-30 14:35 UTC | Branch: feature/ansi-parsing | Critical: use-after-free, heap corruption, memory leak</p>
+        </footer>
+    </main>
+</body>
+</html>

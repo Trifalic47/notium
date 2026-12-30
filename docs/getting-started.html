@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Getting Started - Notium Documentation</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="sidebar">
+        <div class="logo">
+            <h2>NOTIUM</h2>
+            <p>Documentation</p>
+        </div>
+        <ul class="nav-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="getting-started.html" class="active">Getting Started</a></li>
+            <li><a href="architecture.html">Architecture</a></li>
+            <li><a href="data-structures.html">Data Structures</a></li>
+            <li><a href="modes.html">Mode System</a></li>
+            <li><a href="input-handling.html">Input Handling</a></li>
+            <li><a href="buffer-management.html">Buffer Management</a></li>
+            <li><a href="file-operations.html">File Operations</a></li>
+        </ul>
+    </nav>
+
+    <main class="content">
+        <header>
+            <h1>Getting Started</h1>
+            <p class="subtitle">Build and run Notium for the first time</p>
+        </header>
+
+        <section>
+            <h2>Prerequisites</h2>
+            <p>Before building Notium, ensure you have the following installed on your system:</p>
+
+            <h3>Required Tools</h3>
+            <ul>
+                <li><strong>C Compiler:</strong> GCC (GNU Compiler Collection)</li>
+                <li><strong>Build System:</strong> Make</li>
+                <li><strong>ncurses Library:</strong> Development headers and libraries</li>
+            </ul>
+
+            <h3>Installing Dependencies</h3>
+
+            <h4>Debian/Ubuntu</h4>
+            <div class="code-block">
+                <pre><code>sudo apt-get update
+sudo apt-get install gcc make libncurses5-dev</code></pre>
+            </div>
+
+            <h4>Fedora/RHEL</h4>
+            <div class="code-block">
+                <pre><code>sudo dnf install gcc make ncurses-devel</code></pre>
+            </div>
+
+            <h4>Arch Linux</h4>
+            <div class="code-block">
+                <pre><code>sudo pacman -S gcc make ncurses</code></pre>
+            </div>
+
+            <h4>macOS</h4>
+            <div class="code-block">
+                <pre><code>brew install ncurses</code></pre>
+            </div>
+        </section>
+
+        <section>
+            <h2>Building Notium</h2>
+            <p>Once dependencies are installed, building Notium is straightforward:</p>
+
+            <ol>
+                <li>
+                    <strong>Clone the repository</strong> (if you haven't already):
+                    <div class="code-block">
+                        <pre><code>git clone &lt;repository-url&gt;
+cd notium</code></pre>
+                    </div>
+                </li>
+                <li>
+                    <strong>Build the project:</strong>
+                    <div class="code-block">
+                        <pre><code>make</code></pre>
+                    </div>
+                    <p>This compiles all source files and creates the executable at <code>build/notium</code>.</p>
+                </li>
+                <li>
+                    <strong>Run Notium:</strong>
+                    <div class="code-block">
+                        <pre><code>make run</code></pre>
+                    </div>
+                    <p>Or directly execute:</p>
+                    <div class="code-block">
+                        <pre><code>./build/notium</code></pre>
+                    </div>
+                </li>
+            </ol>
+        </section>
+
+        <section>
+            <h2>First Launch</h2>
+            <p>When you launch Notium, you'll see the welcome screen with the NOTIUM logo and a menu:</p>
+
+            <div class="code-block">
+                <pre><code>┌──────────────────────────────────────┐
+│          _   _  ___ _____ ___ _   _  │
+│         | \ | |/ _ \_   _|_ _| | | | │
+│         |  \| | | | || |  | || | | | │
+│         | |\  | |_| || |  | || |_| | │
+│         |_| \_|\___/ |_| |___|\___/  │
+└──────────────────────────────────────┘
+
+[1] HOME
+[2] NEW FILE
+[3] OPEN FILE
+[4] PREVIEW
+[5] QUIT</code></pre>
+            </div>
+
+            <h3>Menu Options</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Option</th>
+                        <th>Description</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>[1] HOME</td>
+                        <td>Returns to the home screen (currently same as main menu)</td>
+                    </tr>
+                    <tr>
+                        <td>[2] NEW FILE</td>
+                        <td>Opens the editor to create a new file</td>
+                    </tr>
+                    <tr>
+                        <td>[3] OPEN FILE</td>
+                        <td>Opens an existing file (not yet implemented)</td>
+                    </tr>
+                    <tr>
+                        <td>[4] PREVIEW</td>
+                        <td>Preview mode (not yet implemented)</td>
+                    </tr>
+                    <tr>
+                        <td>[5] QUIT or 'q'</td>
+                        <td>Exit Notium</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Creating Your First File</h2>
+            <ol>
+                <li>Press <code>2</code> or select "NEW FILE"</li>
+                <li>The editor window will open with line numbers on the left</li>
+                <li>Press <code>i</code> to enter INSERT mode (or just start typing)</li>
+                <li>Type your content</li>
+                <li>Press <code>ESC</code> to enter NORMAL mode</li>
+                <li>Type <code>:w filename.txt</code> to save your file</li>
+                <li>Type <code>:q</code> to quit or <code>:wq</code> to save and quit</li>
+            </ol>
+        </section>
+
+        <section>
+            <h2>Basic Navigation</h2>
+
+            <h3>In INSERT Mode</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Key</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Type normally</td>
+                        <td>Characters appear on screen</td>
+                    </tr>
+                    <tr>
+                        <td>BACKSPACE</td>
+                        <td>Delete the character before the cursor</td>
+                    </tr>
+                    <tr>
+                        <td>LEFT ARROW</td>
+                        <td>Move cursor left in the current line</td>
+                    </tr>
+                    <tr>
+                        <td>ENTER</td>
+                        <td>Create a new line</td>
+                    </tr>
+                    <tr>
+                        <td>ESC</td>
+                        <td>Switch to NORMAL mode</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>In NORMAL Mode</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Command</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>i</td>
+                        <td>Enter INSERT mode</td>
+                    </tr>
+                    <tr>
+                        <td>:w filename</td>
+                        <td>Save to file</td>
+                    </tr>
+                    <tr>
+                        <td>:q</td>
+                        <td>Quit</td>
+                    </tr>
+                    <tr>
+                        <td>:wq</td>
+                        <td>Save and quit</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section>
+            <h2>Understanding the Interface</h2>
+            <p>The editor interface consists of several parts:</p>
+
+            <div class="code-block">
+                <pre><code>┌────────────────────────────────────────┐
+│ 1  │ Your text content here...         │  ← Editor area
+│ 2  │ More text...                      │
+│ 3  │                                   │
+│ ... │                                  │
+└────────────────────────────────────────┘
+┌────────────────────────────────────────┐
+│ :w myfile.txt                          │  ← Footer (command area)
+└────────────────────────────────────────┘</code></pre>
+            </div>
+
+            <ul>
+                <li><strong>Line numbers:</strong> Displayed in the left margin (4 columns wide)</li>
+                <li><strong>Editor area:</strong> Main text editing space</li>
+                <li><strong>Footer:</strong> Shows commands in NORMAL mode</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Troubleshooting</h2>
+
+            <div class="warning-box">
+                <h3>Common Issues</h3>
+                <p><strong>"Command not found" after make run:</strong> Make sure the build succeeded. Check that <code>build/notium</code> exists.</p>
+                <p><strong>Compiler errors about ncurses:</strong> Install the ncurses development package for your system (see Prerequisites).</p>
+                <p><strong>Screen display issues:</strong> Ensure your terminal supports ncurses and has sufficient dimensions. Notium works best with terminals of at least 80x24.</p>
+            </div>
+        </section>
+
+        <section>
+            <h2>Cleaning Up</h2>
+            <p>To remove build artifacts:</p>
+            <div class="code-block">
+                <pre><code>make clear</code></pre>
+            </div>
+            <p>This deletes the <code>build/notium</code> executable.</p>
+        </section>
+
+        <section>
+            <h2>Next Steps</h2>
+            <ul>
+                <li>Read <a href="architecture.html">Architecture Overview</a> to understand how Notium works</li>
+                <li>Learn about <a href="modes.html">Mode System</a> for advanced editing</li>
+                <li>Explore <a href="input-handling.html">Input Handling</a> to understand keyboard processing</li>
+            </ul>
+        </section>
+
+        <footer>
+            <p>Last updated: December 30, 2026</p>
+        </footer>
+    </main>
+</body>
+</html>
